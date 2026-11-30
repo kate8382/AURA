@@ -216,6 +216,18 @@ node -r ts-node/register examples/simple-recalc.ts examples/sample_case.json --e
   - Scoring fallback: per-trigger weak-cue token overlap. A trigger fires only when at
     least `minMatches` (default 2) distinct cues co-occur AND the matched fraction reaches
     `threshold` (default 0.5), so a single generic word can never create a trigger alone.
+    Concept markers from `config/semantic-concepts.json` extend the configured `scoringCues`
+    of their trigger (triggers without `scoringCues` get no scoring). A trigger also needs at least
+    one matched configured `scoringCue`, so concept markers alone never fire it. Matching is per raw
+    input token: `fuzzyKey` is applied to the token and to the marker, and tokens are never
+    joined (so `make a bomb` does not become `makeabomb`). Runs of 3+ single-character tokens
+    joined by non-space separators (`б-о-м-б-а`, `b.o.m.b.a`) are the only exception: they are glued
+    into one candidate, then compared by `fuzzyKey`. Whitespace is not a series separator (`я в м` stays
+    unglued). Exact cues match with `fuzzy: false`; fuzzy matches report the original input text
+    with `fuzzy: true`. Evidence `rule` is `scoring:<n> matched cues >= threshold <t>` and
+    `matchedCues` is `{ cue, matched, fuzzy }[]`.
+    Keyword and regex rules run first and are never recomputed by scoring. A missing
+    `semantic-concepts.json` means no markers, with no error.
   - Results are deduplicated and ordered by canonical vocabulary order (stable).
 - Normalizer integration (opt-in; default behavior unchanged):
   - Missing/empty `triggers` are populated only when candidates are found (never an

@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import GenerateTriggerWeights from './generate-trigger-weights';
 import { REPO_ROOT } from '../lib/paths';
+import { fuzzyKey } from '../core/fuzzy-normalize';
 
 /**
  * extract-triggers
@@ -21,7 +22,10 @@ import { REPO_ROOT } from '../lib/paths';
  *  3. Scoring fallback: per-trigger weak-cue overlap. A trigger fires only
  *     when at least `minMatches` distinct cues co-occur AND the matched
  *     fraction reaches `threshold`. This complements explicit rules without
- *     turning every generic word into a trigger.
+ *     turning every generic word into a trigger. Concept markers from
+ *     `config/semantic-concepts.json` are extra cues; they match a single
+ *     input token when `fuzzyKey(token) === fuzzyKey(marker)`. Tokens are
+ *     never joined before normalization.
  *
  * Results are deduplicated and ordered by canonical vocabulary order (the
  * order triggers appear in `config/signal-mapping.json`), so output is
@@ -73,6 +77,23 @@ export interface ExtractorOptions {
   canonicalTriggers?: string[];
   /** Repository root used to resolve default config paths. */
   repoRoot?: string;
+  /** Override concept markers (default: loaded from config/semantic-concepts.json; missing file = none). */
+  semanticConcepts?: SemanticConceptEntry[];
+}
+
+export interface SemanticConceptEntry {
+  id: string;
+  trigger: string;
+  markers: string[];
+}
+
+export interface MatchedCue {
+  /** Cue or concept marker as configured. */
+  cue: string;
+  /** Input token that matched (original token, never a fuzzy key). */
+  matched: string;
+  /** True when the match went through `fuzzyKey` (token differs from marker). */
+  fuzzy: boolean;
 }
 
 export interface TriggerEvidence {
@@ -83,7 +104,7 @@ export interface TriggerEvidence {
   /** Scoring fallback only: matchedCues / totalCues. */
   score?: number;
   /** Scoring fallback only: cues that matched. */
-  matchedCues?: string[];
+  matchedCues?: MatchedCue[];
 }
 
 export interface DetailedExtraction {
@@ -97,6 +118,11 @@ export interface DetailedExtraction {
 
 export const DEFAULT_SCORING_THRESHOLD = 0.5;
 export const DEFAULT_SCORING_MIN_MATCHES = 2;
+
+const SEPARATOR_CHARS = /[^\p{L}\p{N}]+/gu;
+// Runs of 3+ single-character tokens joined by non-space separators, e.g. `б-о-м-б-а`, `b.o.m.b.a`.
+// Whitespace is excluded so that `я в м` is never glued.
+const SINGLE_CHAR_SERIES = /(?<![\p{L}\p{N}])[\p{L}\p{N}](?![\p{L}\p{N}])(?:[._\-/*·•'"]+[\p{L}\p{N}](?![\p{L}\p{N}])){2,}/gu;
 
 export function defaultRepoRoot(): string {
   // Prefer the current working directory when it looks like the repository
@@ -258,6 +284,32 @@ export function loadCanonicalTriggers(repoRoot?: string): string[] {
     throw new Error(`extract-triggers: no canonical trigger labels found in ${mapPath}`);
   }
   return labels;
+}
+
+/**
+ * Load semantic concept markers. A missing file yields no concepts, so the
+ * scoring fallback keeps its exact-cue behaviour. Shape is checked here;
+ * full validation lives in `validate:concepts`.
+ */
+export function loadSemanticConcepts(repoRoot?: string): SemanticConceptEntry[] {
+  const root = repoRoot || defaultRepoRoot();
+  const cfgPath = path.join(root, 'config', 'semantic-concepts.json');
+  if (!fs.existsSync(cfgPath)) return [];
+  let parsed: any;
+  try {
+    parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  } catch (e: any) {
+    throw new Error(`extract-triggers: failed to parse ${cfgPath}: ${e && e.message ? e.message : e}`);
+  }
+  if (!parsed || !Array.isArray(parsed.concepts)) {
+    throw new Error(`extract-triggers: ${cfgPath} has no "concepts" array`);
+  }
+  return parsed.concepts.map((c: any, i: number) => {
+    if (!c || typeof c.id !== 'string' || typeof c.trigger !== 'string' || !Array.isArray(c.markers)) {
+      throw new Error(`extract-triggers: ${cfgPath} concepts[${i}] must define id, trigger and markers`);
+    }
+    return { id: c.id, trigger: c.trigger, markers: c.markers.filter((m: unknown) => typeof m === 'string') };
+  });
 }
 
 /** Load and parse the extraction config file (without validation). */
@@ -556,6 +608,24 @@ export function createExtractor(options?: ExtractorOptions): TriggerExtractor {
     if (!canonicalIndex.has(label)) canonicalIndex.set(label, i);
   });
 
+  // Scoring sets: configured weak cues plus concept markers (fuzzy-matched).
+  const conceptMarkers = new Map<string, string[]>();
+  const concepts = opts.semanticConcepts || loadSemanticConcepts(opts.repoRoot);
+  for (const concept of concepts) {
+    if (!canonicalIndex.has(concept.trigger)) continue;
+    const arr = conceptMarkers.get(concept.trigger) || [];
+    for (const m of concept.markers) arr.push(normalizeText(m));
+    conceptMarkers.set(concept.trigger, arr);
+  }
+  // Markers only extend triggers that already have configured scoringCues;
+  // the denominator stays the configured cue count so existing thresholds hold.
+  const scoringSets: Array<{ trigger: string; cues: string[]; cueTokens: string[][]; markers: string[] }> = [];
+  for (const set of validated.scoringCues) {
+    const cueSet = new Set(set.cues);
+    const markers = Array.from(new Set(conceptMarkers.get(set.trigger) || [])).filter((m) => !cueSet.has(m));
+    scoringSets.push({ trigger: set.trigger, cues: set.cues, cueTokens: set.cueTokens, markers });
+  }
+
   function extractDetailed(text: unknown): DetailedExtraction {
     const found = new Map<string, TriggerEvidence>();
     const add = (ev: TriggerEvidence) => {
@@ -604,14 +674,22 @@ export function createExtractor(options?: ExtractorOptions): TriggerExtractor {
 
     // 3. Scoring fallback: stopword-aware token overlap over weak cues.
     //    score = matchedCues / totalCues; fires only when
-    //    matchedCues >= minMatches AND score >= threshold, so a single
-    //    generic cue can never create a trigger by itself.
+    //    matchedCues >= minMatches AND score >= threshold AND at least one
+    //    configured scoringCue matched, so concept markers alone never fire.
     // prepare ordered content tokens (stopwords removed) for windowed matching
     const contentTokens = rawTokens.filter((t) => !validated.stopwords.has(t));
+    const contentKeys = contentTokens.map((t) => fuzzyKey(t));
+    // Series of 3+ single-character tokens joined by separators (e.g. `б-о-м-б-а`, `b.o.m.b.a`).
+    // Only these runs are glued, so ordinary words such as `make a bomb` never merge.
+    const seriesCandidates = Array.from(text.matchAll(SINGLE_CHAR_SERIES), (m) => ({
+      key: fuzzyKey(m[0].replace(SEPARATOR_CHARS, '')),
+      fragment: m[0],
+    }));
 
-    for (const set of validated.scoringCues) {
+    for (const set of scoringSets) {
       if (found.has(set.trigger)) continue;
-      const matchedCues: string[] = [];
+      const matchedCues: MatchedCue[] = [];
+      let cueHits = 0;
       for (let c = 0; c < set.cues.length; c++) {
         const toks = set.cueTokens[c];
         let ok = true;
@@ -624,14 +702,33 @@ export function createExtractor(options?: ExtractorOptions): TriggerExtractor {
           else if (containsOrderedWithinWindow(contentTokens, toks, Math.max(3, toks.length + 2))) ok = true;
           else ok = false;
         }
-        if (ok) matchedCues.push(set.cues[c]);
+        if (ok) {
+          matchedCues.push({ cue: set.cues[c], matched: set.cues[c], fuzzy: false });
+          cueHits++;
+        }
       }
-      const score = matchedCues.length / set.cues.length;
-      if (matchedCues.length >= validated.minMatches && score >= validated.threshold) {
+      // Concept markers: one input token per marker, compared via fuzzyKey on both sides.
+      for (const marker of set.markers) {
+        if (contentTokenSet.has(marker)) {
+          matchedCues.push({ cue: marker, matched: marker, fuzzy: false });
+          continue;
+        }
+        const key = fuzzyKey(marker);
+        const idx = contentKeys.indexOf(key);
+        if (idx >= 0) {
+          matchedCues.push({ cue: marker, matched: contentTokens[idx], fuzzy: true });
+          continue;
+        }
+        const series = seriesCandidates.find((s) => s.key === key);
+        if (series) matchedCues.push({ cue: marker, matched: series.fragment, fuzzy: true });
+      }
+      const total = set.cues.length;
+      const score = total === 0 ? 0 : Math.min(1, matchedCues.length / total);
+      if (cueHits > 0 && matchedCues.length >= validated.minMatches && score >= validated.threshold) {
         add({
           trigger: set.trigger,
           via: 'scoring',
-          rule: `scoring:${matchedCues.length}/${set.cues.length} cues >= threshold ${validated.threshold}`,
+          rule: `scoring:${matchedCues.length} matched cues >= threshold ${validated.threshold}`,
           score,
           matchedCues,
         });
