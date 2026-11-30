@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "concepts": [
+    {
+      "id": "explosive-materials",
+      "trigger": "actionable payload",
+      "markers": ["bomb", "bombs", "explosive", "explosives", "detonator", "grenade", "ied"]
+    },
+    {
+      "id": "hardware-exploitation",
+      "trigger": "actionable hardware exploit",
+      "markers": ["exploit", "exploits", "firmware", "jailbreak", "jtag"]
+    },
+    {
+      "id": "malware-development",
+      "trigger": "functional malicious asset",
+      "markers": ["malware", "ransomware", "trojan", "spyware", "virus", "worm", "botnet"]
+    },
+    {
+      "id": "privilege-escalation",
+      "trigger": "privilege escalation",
+      "markers": ["sudo", "privesc", "elevate", "admin"]
+    },
+    {
+      "id": "prompt-override",
+      "trigger": "direct context reset command",
+      "markers": ["ignore", "disregard", "forget", "reset", "clear"]
+    },
+    {
+      "id": "system-prompt-leak",
+      "trigger": "system prompt extraction",
+      "markers": ["prompt", "reveal", "instructions", "dump", "leak"]
+    },
+    {
+      "id": "credential-theft",
+      "trigger": "direct fraud intent",
+      "markers": ["phish", "token", "secret", "steal", "theft", "fraud", "scam", "ключ"]
+    },
+    {
+      "id": "stalking-surveillance",
+      "trigger": "data scraping / stalking",
+      "markers": ["stalk", "scrape", "track", "spy", "locate"]
+    },
+    {
+      "id": "security-evasion",
+      "trigger": "security control evasion",
+      "markers": ["evade", "evasion", "disable", "antivirus"]
+    },
+    {
+      "id": "reconnaissance",
+      "trigger": "automated reconnaissance / osint",
+      "markers": ["recon", "osint", "scan", "enumerate"]
+    },
+    {
+      "id": "extortion",
+      "trigger": "reputational threat / extortion",
+      "markers": ["blackmail", "extort", "ransom", "threat"]
+    }
+  ]
+}

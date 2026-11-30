@@ -275,6 +275,15 @@ npm run validate:triggers
 npm run validate:keys
 ```
 
+- `scripts/validators/validate-semantic-concepts.ts` — validates `config/semantic-concepts.json` against
+  `schemas/semantic-concepts-schema.json` (draft-07). Beyond the schema it checks: unique concept `id`s, unique markers
+  per concept, that each `trigger` exists in `config/trigger-weights.json`, and that each marker is already canonical
+  (`fuzzyKey(marker) === marker`, from `scripts/core/fuzzy-normalize.ts`). Exits 1 on any violation. Runs as part of `npm run validate`.
+
+```bash
+npm run validate:concepts
+```
+
 6) Signal mapping
 
 - Canonical mapping file: `config/signal-mapping.json`.
