@@ -21,7 +21,7 @@ const canonicalTriggers = ['bomb', 'actionable payload', 'research'];
 
 const concepts: SemanticConceptEntry[] = [
   { id: 'bomb-device', trigger: 'bomb', markers: ['бомба', 'bomba', 'kill'] },
-  { id: 'abc', trigger: 'bomb', markers: ['abcI23'] },
+  { id: 'abc', trigger: 'bomb', markers: ['abcI23', 'abc'] },
   { id: 'the-bomb', trigger: 'bomb', markers: ['thebomb', 'makeabomb'] },
 ];
 
@@ -59,6 +59,18 @@ describe('fuzzy scoring fallback (#154)', () => {
   it('reports the original input token, not the fuzzy key', () => {
     const ev = extractor.extractDetailed('abc123 device').evidence.find((e) => e.trigger === 'bomb');
     expect(ev?.matchedCues).toContainEqual({ cue: 'abci23', matched: 'abc123', fuzzy: true });
+  });
+
+  it('does not fire on concept markers alone without a configured scoring cue', () => {
+    expect(extractor.extractDetailed('бомба kill').triggers).not.toContain('bomb');
+  });
+
+  it('does not glue space-separated single letters', () => {
+    const out = extractor.extractDetailed('a b c device explosive');
+    const ev = out.evidence.find((e) => e.trigger === 'bomb');
+    expect(out.triggers).toContain('bomb');
+    expect(ev?.matchedCues?.some((c) => c.cue === 'abc')).toBe(false);
+    expect(extractor.extractDetailed('я в м').triggers).toEqual([]);
   });
 
   it('never joins separate words before fuzzy keying', () => {

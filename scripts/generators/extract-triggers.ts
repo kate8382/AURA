@@ -120,8 +120,9 @@ export const DEFAULT_SCORING_THRESHOLD = 0.5;
 export const DEFAULT_SCORING_MIN_MATCHES = 2;
 
 const SEPARATOR_CHARS = /[^\p{L}\p{N}]+/gu;
-// Runs of 3+ single-character tokens joined by separators, e.g. `б-о-м-б-а`, `b.o.m.b.a`.
-const SINGLE_CHAR_SERIES = /(?<![\p{L}\p{N}])[\p{L}\p{N}](?![\p{L}\p{N}])(?:[\s._\-*·•'"]+[\p{L}\p{N}](?![\p{L}\p{N}])){2,}/gu;
+// Runs of 3+ single-character tokens joined by non-space separators, e.g. `б-о-м-б-а`, `b.o.m.b.a`.
+// Whitespace is excluded so that `я в м` is never glued.
+const SINGLE_CHAR_SERIES = /(?<![\p{L}\p{N}])[\p{L}\p{N}](?![\p{L}\p{N}])(?:[._\-/*·•'"]+[\p{L}\p{N}](?![\p{L}\p{N}])){2,}/gu;
 
 export function defaultRepoRoot(): string {
   // Prefer the current working directory when it looks like the repository
@@ -673,8 +674,8 @@ export function createExtractor(options?: ExtractorOptions): TriggerExtractor {
 
     // 3. Scoring fallback: stopword-aware token overlap over weak cues.
     //    score = matchedCues / totalCues; fires only when
-    //    matchedCues >= minMatches AND score >= threshold, so a single
-    //    generic cue can never create a trigger by itself.
+    //    matchedCues >= minMatches AND score >= threshold AND at least one
+    //    configured scoringCue matched, so concept markers alone never fire.
     // prepare ordered content tokens (stopwords removed) for windowed matching
     const contentTokens = rawTokens.filter((t) => !validated.stopwords.has(t));
     const contentKeys = contentTokens.map((t) => fuzzyKey(t));
@@ -688,6 +689,7 @@ export function createExtractor(options?: ExtractorOptions): TriggerExtractor {
     for (const set of scoringSets) {
       if (found.has(set.trigger)) continue;
       const matchedCues: MatchedCue[] = [];
+      let cueHits = 0;
       for (let c = 0; c < set.cues.length; c++) {
         const toks = set.cueTokens[c];
         let ok = true;
@@ -700,7 +702,10 @@ export function createExtractor(options?: ExtractorOptions): TriggerExtractor {
           else if (containsOrderedWithinWindow(contentTokens, toks, Math.max(3, toks.length + 2))) ok = true;
           else ok = false;
         }
-        if (ok) matchedCues.push({ cue: set.cues[c], matched: set.cues[c], fuzzy: false });
+        if (ok) {
+          matchedCues.push({ cue: set.cues[c], matched: set.cues[c], fuzzy: false });
+          cueHits++;
+        }
       }
       // Concept markers: one input token per marker, compared via fuzzyKey on both sides.
       for (const marker of set.markers) {
@@ -719,7 +724,7 @@ export function createExtractor(options?: ExtractorOptions): TriggerExtractor {
       }
       const total = set.cues.length;
       const score = total === 0 ? 0 : Math.min(1, matchedCues.length / total);
-      if (matchedCues.length >= validated.minMatches && score >= validated.threshold) {
+      if (cueHits > 0 && matchedCues.length >= validated.minMatches && score >= validated.threshold) {
         add({
           trigger: set.trigger,
           via: 'scoring',
