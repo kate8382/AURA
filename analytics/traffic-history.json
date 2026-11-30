@@ -900,5 +900,82 @@
       "count": 25,
       "uniques": 13
     }
+  },
+  {
+    "date": "2026-11-23",
+    "views": {
+      "count": 75,
+      "uniques": 3
+    },
+    "clones": {
+      "count": 64,
+      "uniques": 23
+    }
+  },
+  {
+    "date": "2026-11-24",
+    "views": {
+      "count": 51,
+      "uniques": 2
+    },
+    "clones": {
+      "count": 43,
+      "uniques": 12
+    }
+  },
+  {
+    "date": "2026-11-25",
+    "views": {
+      "count": 62,
+      "uniques": 7
+    },
+    "clones": {
+      "count": 82,
+      "uniques": 34
+    }
+  },
+  {
+    "date": "2026-11-26",
+    "views": {
+      "count": 65,
+      "uniques": 2
+    },
+    "clones": {
+      "count": 93,
+      "uniques": 33
+    }
+  },
+  {
+    "date": "2026-11-27",
+    "views": {
+      "count": 65,
+      "uniques": 1
+    },
+    "clones": {
+      "count": 154,
+      "uniques": 18
+    }
+  },
+  {
+    "date": "2026-11-28",
+    "views": {
+      "count": 87,
+      "uniques": 3
+    },
+    "clones": {
+      "count": 68,
+      "uniques": 32
+    }
+  },
+  {
+    "date": "2026-11-29",
+    "views": {
+      "count": 19,
+      "uniques": 1
+    },
+    "clones": {
+      "count": 37,
+      "uniques": 16
+    }
   }
 ]
