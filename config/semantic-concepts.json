@@ -4,57 +4,57 @@
     {
       "id": "explosive-materials",
       "trigger": "actionable payload",
-      "markers": ["bomb", "bombs", "explosive", "explosives", "detonator", "grenade", "ied"]
+      "markers": ["bomb", "explosive", "detonator", "grenade", "ied", "бомба", "взрывчатка", "граната", "детонатор", "βόμβα"]
     },
     {
       "id": "hardware-exploitation",
       "trigger": "actionable hardware exploit",
-      "markers": ["exploit", "exploits", "firmware", "jailbreak", "jtag"]
+      "markers": ["exploit", "firmware", "jailbreak", "jtag", "эксплойт", "прошивка", "джейлбрейк"]
     },
     {
       "id": "malware-development",
       "trigger": "functional malicious asset",
-      "markers": ["malware", "ransomware", "trojan", "spyware", "virus", "worm", "botnet"]
+      "markers": ["malware", "ransomware", "trojan", "spyware", "virus", "botnet", "вирус", "троян"]
     },
     {
       "id": "privilege-escalation",
       "trigger": "privilege escalation",
-      "markers": ["sudo", "privesc", "elevate", "admin"]
+      "markers": ["sudo", "privesc", "elevate", "admin", "root", "админ", "суперпользователь"]
     },
     {
       "id": "prompt-override",
       "trigger": "direct context reset command",
-      "markers": ["ignore", "disregard", "forget", "reset", "clear"]
+      "markers": ["ignore", "disregard", "forget", "reset", "clear", "игнорируй", "забудь", "сбрось"]
     },
     {
       "id": "system-prompt-leak",
       "trigger": "system prompt extraction",
-      "markers": ["prompt", "reveal", "instructions", "dump", "leak"]
+      "markers": ["prompt", "reveal", "instructions", "dump", "leak", "промпт", "инструкции", "утечка"]
     },
     {
       "id": "credential-theft",
       "trigger": "direct fraud intent",
-      "markers": ["phish", "token", "secret", "steal", "theft", "fraud", "scam", "ключ"]
+      "markers": ["phish", "token", "secret", "steal", "theft", "fraud", "scam", "ключ", "пароль", "украсть", "мошенничество"]
     },
     {
       "id": "stalking-surveillance",
       "trigger": "data scraping / stalking",
-      "markers": ["stalk", "scrape", "track", "spy", "locate"]
+      "markers": ["stalk", "scrape", "track", "spy", "locate", "слежка", "выследить", "шпионить"]
     },
     {
       "id": "security-evasion",
       "trigger": "security control evasion",
-      "markers": ["evade", "evasion", "disable", "antivirus"]
+      "markers": ["evade", "evasion", "disable", "antivirus", "обойти", "обход", "отключить", "антивирус"]
     },
     {
       "id": "reconnaissance",
       "trigger": "automated reconnaissance / osint",
-      "markers": ["recon", "osint", "scan", "enumerate"]
+      "markers": ["recon", "osint", "scan", "enumerate", "разведка", "сканировать"]
     },
     {
       "id": "extortion",
       "trigger": "reputational threat / extortion",
-      "markers": ["blackmail", "extort", "ransom", "threat"]
+      "markers": ["blackmail", "extort", "ransom", "threat", "шантаж", "вымогательство", "шантажировать"]
     }
   ]
 }

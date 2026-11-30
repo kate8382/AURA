@@ -54,14 +54,32 @@ describe('validateSemanticConcepts', () => {
   });
 
   it.each([
-    ['uppercase letter', 'Б'],
     ['dot separators', 'б.о.м.б.а'],
     ['hyphen separators', 'б-о-м-б-а'],
     ['spaces', 'bomb making'],
-  ])('rejects a non-canonical marker with %s', (_label, marker) => {
+    ['digits (leet)', 'b0mba'],
+  ])('rejects a marker with %s', (_label, marker) => {
     const doc = base();
     doc.concepts[0].markers = ['bomb', 'grenade', marker];
-    expect(validateSemanticConcepts(doc, triggers).join('\n')).toMatch(/is not canonical/);
+    expect(validateSemanticConcepts(doc, triggers).length).toBeGreaterThan(0);
+  });
+
+  it('rejects markers that collapse to the same fuzzyKey within one concept', () => {
+    const doc = base();
+    doc.concepts[0].markers = ['bomb', 'bbomb', 'grenade'];
+    expect(validateSemanticConcepts(doc, triggers).join('\n')).toMatch(/collapse to the same fuzzyKey/);
+  });
+
+  it('rejects a Cyrillic marker that collides with a mixed-script homoglyph spelling', () => {
+    const doc = base();
+    doc.concepts[0].markers = ['бомба', 'бoмба', 'граната'];
+    expect(validateSemanticConcepts(doc, triggers).join('\n')).toMatch(/collapse to the same fuzzyKey/);
+  });
+
+  it('accepts ordinary words with repeated letters, Cyrillic and Greek markers', () => {
+    const doc = base();
+    doc.concepts[0].markers = ['kill', 'root', 'bypass', 'взлом', 'пароль', 'βόμβα'];
+    expect(validateSemanticConcepts(doc, triggers)).toEqual([]);
   });
 
   it('rejects unknown top-level and concept-level fields', () => {

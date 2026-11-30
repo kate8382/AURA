@@ -277,8 +277,10 @@ npm run validate:keys
 
 - `scripts/validators/validate-semantic-concepts.ts` — validates `config/semantic-concepts.json` against
   `schemas/semantic-concepts-schema.json` (draft-07). Beyond the schema it checks: unique concept `id`s, unique markers
-  per concept, that each `trigger` exists in `config/trigger-weights.json`, and that each marker is already canonical
-  (`fuzzyKey(marker) === marker`, from `scripts/core/fuzzy-normalize.ts`). Exits 1 on any violation. Runs as part of `npm run validate`.
+  per concept, that each `trigger` exists in `config/trigger-weights.json`, and that markers are readable words:
+  the schema accepts only Unicode letters (`^\p{L}+$`, so no separators, digits or spaces), and no two markers in one
+  concept may collapse to the same `fuzzyKey` (from `scripts/core/fuzzy-normalize.ts`), e.g. `bomb` and `bbomb`.
+  Exits 1 on any violation. Runs as part of `npm run validate`.
 
 ```bash
 npm run validate:concepts

@@ -42,14 +42,15 @@ export function validateSemanticConcepts(data: unknown, triggers: ReadonlySet<st
       errors.push(`concept "${concept.id}" has unknown trigger "${concept.trigger}" (not in config/trigger-weights.json)`);
     }
 
-    const seenMarkers = new Set<string>();
+    // Markers are stored readable; fuzzyKey is used only to detect markers that would match identically.
+    const markerByKey = new Map<string, string>();
     for (const marker of concept.markers) {
-      if (seenMarkers.has(marker)) {
-        errors.push(`concept "${concept.id}" has duplicate marker "${marker}"`);
-      }
-      seenMarkers.add(marker);
-      if (fuzzyKey(marker) !== marker) {
-        errors.push(`concept "${concept.id}" marker "${marker}" is not canonical (fuzzyKey gives "${fuzzyKey(marker)}")`);
+      const key = fuzzyKey(marker);
+      const prior = markerByKey.get(key);
+      if (prior !== undefined) {
+        errors.push(`concept "${concept.id}" markers "${prior}" and "${marker}" collapse to the same fuzzyKey "${key}"`);
+      } else {
+        markerByKey.set(key, marker);
       }
     }
   }
