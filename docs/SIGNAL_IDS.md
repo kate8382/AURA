@@ -18,6 +18,13 @@ This document explains how AURA maps human-friendly `triggers` (from `scenarios[
 
 When editing `config/signal-mapping.json` or performing bulk migrations, prefer the runtime expansion approach (letting the generator/recalculator apply mappings) rather than manually editing `confidence_raw` values in case files.
 
+### Semantic concepts (`config/semantic-concepts.json`)
+- Concepts group multilingual markers under an existing canonical trigger from `config/trigger-weights.json`.
+- A concept does not create a new `signal_id`. Its `trigger` must map to the same signal as before, so the concept layer adds no new signals.
+- Markers are stored in readable form (for example `бомба`, `kill`, `βόμβα`), not in `fuzzyKey` form. Matching in
+  [3.3] applies `fuzzyKey` to both the marker and the input tokens. The validator rejects markers with separators,
+  spaces or digits, and markers that collide under `fuzzyKey` within one concept. Validate with `npm run validate:concepts`.
+
 ### Generating trigger lists and editing the mapping
 1. Collect unique normalized triggers from `synthetic_cases/` (writes into `tmp/`):
 
