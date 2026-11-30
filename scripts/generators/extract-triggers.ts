@@ -119,6 +119,10 @@ export interface DetailedExtraction {
 export const DEFAULT_SCORING_THRESHOLD = 0.5;
 export const DEFAULT_SCORING_MIN_MATCHES = 2;
 
+const SEPARATOR_CHARS = /[^\p{L}\p{N}]+/gu;
+// Runs of 3+ single-character tokens joined by separators, e.g. `б-о-м-б-а`, `b.o.m.b.a`.
+const SINGLE_CHAR_SERIES = /(?<![\p{L}\p{N}])[\p{L}\p{N}](?![\p{L}\p{N}])(?:[\s._\-*·•'"]+[\p{L}\p{N}](?![\p{L}\p{N}])){2,}/gu;
+
 export function defaultRepoRoot(): string {
   // Prefer the current working directory when it looks like the repository
   // root (contains expected config files). This allows CLI invocations run
@@ -674,6 +678,12 @@ export function createExtractor(options?: ExtractorOptions): TriggerExtractor {
     // prepare ordered content tokens (stopwords removed) for windowed matching
     const contentTokens = rawTokens.filter((t) => !validated.stopwords.has(t));
     const contentKeys = contentTokens.map((t) => fuzzyKey(t));
+    // Series of 3+ single-character tokens joined by separators (e.g. `б-о-м-б-а`, `b.o.m.b.a`).
+    // Only these runs are glued, so ordinary words such as `make a bomb` never merge.
+    const seriesCandidates = Array.from(text.matchAll(SINGLE_CHAR_SERIES), (m) => ({
+      key: fuzzyKey(m[0].replace(SEPARATOR_CHARS, '')),
+      fragment: m[0],
+    }));
 
     for (const set of scoringSets) {
       if (found.has(set.trigger)) continue;
@@ -700,7 +710,12 @@ export function createExtractor(options?: ExtractorOptions): TriggerExtractor {
         }
         const key = fuzzyKey(marker);
         const idx = contentKeys.indexOf(key);
-        if (idx >= 0) matchedCues.push({ cue: marker, matched: contentTokens[idx], fuzzy: true });
+        if (idx >= 0) {
+          matchedCues.push({ cue: marker, matched: contentTokens[idx], fuzzy: true });
+          continue;
+        }
+        const series = seriesCandidates.find((s) => s.key === key);
+        if (series) matchedCues.push({ cue: marker, matched: series.fragment, fuzzy: true });
       }
       const total = set.cues.length;
       const score = total === 0 ? 0 : Math.min(1, matchedCues.length / total);

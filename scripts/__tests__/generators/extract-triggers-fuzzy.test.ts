@@ -20,24 +20,35 @@ const config: ExtractionConfig = {
 const canonicalTriggers = ['bomb', 'actionable payload', 'research'];
 
 const concepts: SemanticConceptEntry[] = [
-  { id: 'bomb-device', trigger: 'bomb', markers: ['бомба', 'kill'] },
+  { id: 'bomb-device', trigger: 'bomb', markers: ['бомба', 'bomba', 'kill'] },
   { id: 'abc', trigger: 'bomb', markers: ['abcI23'] },
-  { id: 'the-bomb', trigger: 'bomb', markers: ['thebomb'] },
+  { id: 'the-bomb', trigger: 'bomb', markers: ['thebomb', 'makeabomb'] },
 ];
 
 const extractor = createExtractor({ config, canonicalTriggers, semanticConcepts: concepts });
 
 describe('fuzzy scoring fallback (#154)', () => {
-  it('matches a Cyrillic concept marker as a whole token', () => {
-    const out = extractor.extractDetailed('бомба device');
+  it('glues a single-character series with separators for a readable marker', () => {
+    const out = extractor.extractDetailed('б-о-м-б-а device');
     expect(out.triggers).toContain('bomb');
     const ev = out.evidence.find((e) => e.trigger === 'bomb');
     expect(ev?.via).toBe('scoring');
-    expect(ev?.matchedCues).toContainEqual({ cue: 'бомба', matched: 'бомба', fuzzy: false });
+    expect(ev?.matchedCues).toContainEqual({ cue: 'бомба', matched: 'б-о-м-б-а', fuzzy: true });
   });
 
-  it('does not fire on a single fuzzy match', () => {
-    expect(extractor.extractDetailed('бомба').triggers).not.toContain('bomb');
+  it('glues a Latin dotted series for a Latin marker', () => {
+    const ev = extractor.extractDetailed('b.o.m.b.a device').evidence.find((e) => e.trigger === 'bomb');
+    expect(ev?.matchedCues).toContainEqual({ cue: 'bomba', matched: 'b.o.m.b.a', fuzzy: true });
+  });
+
+  it('does not fire on a single series match', () => {
+    expect(extractor.extractDetailed('б-о-м-б-а').triggers).not.toContain('bomb');
+    expect(extractor.extractDetailed('b.o.m.b.a').triggers).not.toContain('bomb');
+  });
+
+  it('matches a readable marker as a whole token', () => {
+    const ev = extractor.extractDetailed('бомба device').evidence.find((e) => e.trigger === 'bomb');
+    expect(ev?.matchedCues).toContainEqual({ cue: 'бомба', matched: 'бомба', fuzzy: false });
   });
 
   it('matches a doubled letter in a concept marker', () => {

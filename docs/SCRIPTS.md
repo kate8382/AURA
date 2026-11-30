@@ -219,8 +219,10 @@ node -r ts-node/register examples/simple-recalc.ts examples/sample_case.json --e
     Concept markers from `config/semantic-concepts.json` extend the configured `scoringCues`
     of their trigger (triggers without `scoringCues` get no scoring). Matching is per raw
     input token: `fuzzyKey` is applied to the token and to the marker, and tokens are never
-    joined (so `make a bomb` does not become `makeabomb`). Exact cues match with
-    `fuzzy: false`; fuzzy matches report the original input token with `fuzzy: true`.
+    joined (so `make a bomb` does not become `makeabomb`). Runs of 3+ single-character tokens
+    joined by separators (`б-о-м-б-а`, `b.o.m.b.a`) are the only exception: they are glued
+    into one candidate, then compared by `fuzzyKey`. Exact cues match with
+    `fuzzy: false`; fuzzy matches report the original input text with `fuzzy: true`.
     Keyword and regex rules run first and are never recomputed by scoring. A missing
     `semantic-concepts.json` means no markers, with no error.
   - Results are deduplicated and ordered by canonical vocabulary order (stable).
