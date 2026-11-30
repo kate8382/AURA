@@ -82,6 +82,18 @@ describe('validateSemanticConcepts', () => {
     expect(validateSemanticConcepts(doc, triggers)).toEqual([]);
   });
 
+  it('accepts CJK markers (Han, kana, hangul are Unicode letters)', () => {
+    const doc = base();
+    doc.concepts[0].markers = ['爆弾', 'ばくだん', '폭탄'];
+    expect(validateSemanticConcepts(doc, triggers)).toEqual([]);
+  });
+
+  it('rejects CJK markers with separators or digits', () => {
+    const doc = base();
+    doc.concepts[0].markers = ['爆 弾', '爆・弾', '爆弾2', 'grenade'];
+    expect(validateSemanticConcepts(doc, triggers).length).toBeGreaterThan(0);
+  });
+
   it('rejects unknown top-level and concept-level fields', () => {
     expect(validateSemanticConcepts({ ...base(), pattern_markers: [] }, triggers).length).toBeGreaterThan(0);
     const doc = withConcepts([{ ...base().concepts[0], pattern_markers: ['x'] }]);
