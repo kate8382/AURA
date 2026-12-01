@@ -3,6 +3,7 @@ import path from 'path';
 import GenerateTriggerWeights from './generate-trigger-weights';
 import { REPO_ROOT } from '../lib/paths';
 import { fuzzyKey } from '../core/fuzzy-normalize';
+import { cjkRuns, findCjkNgramRun, isCjkMarker } from '../core/cjk-segments';
 
 /**
  * extract-triggers
@@ -92,8 +93,10 @@ export interface MatchedCue {
   cue: string;
   /** Input token that matched (original token, never a fuzzy key). */
   matched: string;
-  /** True when the match went through `fuzzyKey` (token differs from marker). */
+  /** True when the match went through `fuzzyKey` (token differs from marker) or CJK n-grams. */
   fuzzy: boolean;
+  /** Set only for CJK n-gram matches (#186). */
+  via?: 'cjk-ngram';
 }
 
 export interface TriggerEvidence {
@@ -685,6 +688,8 @@ export function createExtractor(options?: ExtractorOptions): TriggerExtractor {
       key: fuzzyKey(m[0].replace(SEPARATOR_CHARS, '')),
       fragment: m[0],
     }));
+    // Raw CJK runs of the input (NFKC only), used for CJK n-gram matching.
+    const cjkRunList = cjkRuns(text);
 
     for (const set of scoringSets) {
       if (found.has(set.trigger)) continue;
@@ -709,6 +714,12 @@ export function createExtractor(options?: ExtractorOptions): TriggerExtractor {
       }
       // Concept markers: one input token per marker, compared via fuzzyKey on both sides.
       for (const marker of set.markers) {
+        // CJK markers (>= 2 code points) match by bigrams inside one raw CJK run (#186).
+        if (isCjkMarker(marker)) {
+          const run = findCjkNgramRun(marker, cjkRunList);
+          if (run !== undefined) matchedCues.push({ cue: marker, matched: run, fuzzy: true, via: 'cjk-ngram' });
+          continue;
+        }
         if (contentTokenSet.has(marker)) {
           matchedCues.push({ cue: marker, matched: marker, fuzzy: false });
           continue;

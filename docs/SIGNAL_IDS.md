@@ -21,9 +21,10 @@ When editing `config/signal-mapping.json` or performing bulk migrations, prefer 
 ### Semantic concepts (`config/semantic-concepts.json`)
 - Concepts group multilingual markers under an existing canonical trigger from `config/trigger-weights.json`.
 - A concept does not create a new `signal_id`. Its `trigger` must map to the same signal as before, so the concept layer adds no new signals.
-- Fuzzy scoring fallback ([3.3]) only produces existing canonical trigger IDs. A fuzzy concept match adds to the scoring of a trigger that already exists and never creates a new `signal_id`.
+- Fuzzy scoring fallback (#154) only produces existing canonical trigger IDs. A fuzzy concept match adds to the scoring of a trigger that already exists and never creates a new `signal_id`.
+- CJK n-gram matches (#186) also only add to the scoring of existing canonical triggers and never create a new `signal_id`.
 - Markers are stored in readable form (for example `бомба`, `kill`, `βόμβα`), not in `fuzzyKey` form. Matching in
-  [3.3] applies `fuzzyKey` to both the marker and the input tokens. The validator rejects markers with separators,
+  #154 applies `fuzzyKey` to both the marker and the input tokens. The validator rejects markers with separators,
   spaces or digits, and markers that collide under `fuzzyKey` within one concept. Validate with `npm run validate:concepts`.
 
 ### Generating trigger lists and editing the mapping

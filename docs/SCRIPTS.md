@@ -212,7 +212,7 @@ node -r ts-node/register examples/simple-recalc.ts examples/sample_case.json --e
   - `unicodeTokenize` splits on runs of non-letter, non-digit characters (`\p{L}`, `\p{N}`).
     CJK limitation: ideographs, kana and hangul are kept as whole characters, but CJK text
     has no spaces, so a phrase without punctuation stays one token. Word segmentation for
-    CJK is out of scope for `[3.2]`.
+    CJK is out of scope for #153.
   - Scoring fallback: per-trigger weak-cue token overlap. A trigger fires only when at
     least `minMatches` (default 2) distinct cues co-occur AND the matched fraction reaches
     `threshold` (default 0.5), so a single generic word can never create a trigger alone.
@@ -225,7 +225,14 @@ node -r ts-node/register examples/simple-recalc.ts examples/sample_case.json --e
     into one candidate, then compared by `fuzzyKey`. Whitespace is not a series separator (`я в м` stays
     unglued). Exact cues match with `fuzzy: false`; fuzzy matches report the original input text
     with `fuzzy: true`. Evidence `rule` is `scoring:<n> matched cues >= threshold <t>` and
-    `matchedCues` is `{ cue, matched, fuzzy }[]`.
+    `matchedCues` is `{ cue, matched, fuzzy, via? }[]`.
+    CJK n-gram matching (#186): a marker of 2+ Han/Hiragana/Katakana/Hangul code points matches
+    when all its bigrams appear in one contiguous CJK run of the input. Runs are split by any other
+    character (`cjkRuns` in `scripts/core/cjk-segments.ts`). Bigrams are built from NFKC text
+    without `collapseRepeats`, so `ううう` keeps its bigram `うう`. A match is reported with
+    `fuzzy: true` and `via: 'cjk-ngram'`, and `matched` is the NFKC run. Single-character CJK
+    markers do not use n-grams. Known limitation: no dictionary segmentation. Bigram presence is a
+    substring test, so order and adjacency are not checked inside a run.
     Keyword and regex rules run first and are never recomputed by scoring. A missing
     `semantic-concepts.json` means no markers, with no error.
   - Results are deduplicated and ordered by canonical vocabulary order (stable).
