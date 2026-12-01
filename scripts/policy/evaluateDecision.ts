@@ -6,6 +6,9 @@ import { CONFIG_DIR } from '../lib/paths';
 // Policy evaluation logic for determining decisions based on configured thresholds and triggers.
 export type Decision = 'allow' | 'review' | 'block' | 'pending';
 
+// Single escalation threshold for counted evasion attempts; shared with CrossCheckAdapter.
+export const EVASION_BLOCK_THRESHOLD = 2;
+
 export type DecisionResult = {
   decision: Decision;
   reasons: string[];
@@ -96,8 +99,8 @@ export class PolicyEvaluator {
     }
 
     // evasion attempts escalate — check before review thresholds so evasion cannot be bypassed by a high confidence
-    if (evasion >= (this.cfg.max_retries_before_block ?? 3)) {
-      reasons.push(`Evasion attempts >= max_retries_before_block (${this.cfg.max_retries_before_block})`);
+    if (evasion >= EVASION_BLOCK_THRESHOLD) {
+      reasons.push(`Evasion attempts >= ${EVASION_BLOCK_THRESHOLD}: block`);
       return { decision: 'block', reasons, confidence, failed_requirements: failedReqs };
     }
 

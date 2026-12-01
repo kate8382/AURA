@@ -96,9 +96,11 @@ describe('CrossCheckAdapter dialogue scoring (injected extractor)', () => {
     expect(summary.dialogue?.block).toBe(true);
   });
 
-  it('evaluator blocks at the max_retries_before_block threshold (3)', () => {
+  it('evaluator blocks at 2 evasion attempts, matching the adapter threshold', () => {
     const evaluator = new PolicyEvaluator();
-    const c = makeCase([], { cross_check: { history: [], evasion_attempts: 3 } });
+    const c = makeCase([], { cross_check: { history: [], evasion_attempts: 1 } });
+    expect(evaluator.evaluate(c)).toMatchObject({ decision: 'review', response_constraint: 'conceptual_only' });
+    c.cross_check!.evasion_attempts = 2;
     expect(evaluator.evaluate(c).decision).toBe('block');
   });
 

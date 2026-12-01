@@ -4,6 +4,7 @@ import { pgpVerifyAdapter } from './pgp/adapter';
 import { CONFIG_DIR } from '../lib/paths';
 import { getSharedExtractor } from '../generators/extract-triggers';
 import { fuzzyKey, unicodeTokenize } from '../core/fuzzy-normalize';
+import { EVASION_BLOCK_THRESHOLD } from './evaluateDecision';
 
 export type CrossCheckRequirement = {
   id: string;
@@ -72,7 +73,7 @@ export type CrossCheckAdapterOptions = {
 };
 
 const DEFAULT_REVIEW_THRESHOLD = 0.6;
-const DEFAULT_EVASION_BLOCK_THRESHOLD = 2;
+const DEFAULT_EVASION_BLOCK_THRESHOLD = EVASION_BLOCK_THRESHOLD;
 const INCREMENTAL_STREAK_LENGTH = 3;
 
 function readConfigJson(name: string): unknown {
