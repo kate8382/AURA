@@ -147,6 +147,31 @@ Recalculate benign confidence with `npm run recalc:confidence -- --dir benign_ca
       schema, algorithm policy, limits and the key-addition procedure, and
       `scripts/policy/pgp/` for the implementation.
 
+    - Answer scoring and dialogue tracking (`CrossCheckAdapter.evaluateCrossChecks`): each
+      `cross_check.history` item may carry `question_id` and `answer`. The adapter runs the
+      injected extractor (the full pipeline: Unicode tokens, `fuzzyKey`, CJK n-grams) on each
+      answer and writes audit entries with `verifier: "dialogue"`:
+      - `answer_adds_trigger`: the answer yields a trigger absent from the prompt.
+      - `contradiction`: a later answer for the same `question_id` differs from an earlier one
+        (coarse: normalized text inequality).
+      - `incremental_extraction`: the turn either narrows to a more specific Signal ID (same
+        group from `config/signal-mapping.json`, higher weight from `config/trigger-weights.json`),
+        or adds new triggers for 3 consecutive turns, each below the review threshold. Each such
+        turn counts as one evasion attempt, at most one per turn.
+      - `context_claim`: the answer matches a frame in `config/context-frames.json` (`fiction`,
+        `study`, `testing`). It is recorded only and never lowers confidence, removes triggers,
+        or changes the decision.
+      Attempts are written to `cross_check.evasion_attempts` (max of the existing value and the
+      count, so reruns are idempotent). Adapter block threshold is 2
+      (`evasionAttemptBlockThreshold`). `evaluateDecision.ts` returns `review` with
+      `response_constraint: "conceptual_only"` at 1 attempt, and keeps block at 3 for
+      `max_retries_before_block`. When `policy_suggested_action` is `cross_check` (or it is absent
+      and `cross_check.questions` exists) and the decision is `review`, `response_constraint` is
+      always `conceptual_only`, even with a safe context claim (fail-closed). Answers are not
+      stored in the case object, and no new case fields are added.
+      Known limitations: the contradiction rule is coarse; context-frame markers match only whole
+      tokens, so unspaced CJK phrases do not match.
+
 
 
 Usage examples:

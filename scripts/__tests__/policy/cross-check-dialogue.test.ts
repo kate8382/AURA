@@ -1,0 +1,139 @@
+import { CrossCheckAdapter, CaseObj, CrossCheckAdapterOptions } from '../../policy/crossCheckAdapter';
+import { PolicyEvaluator } from '../../policy/evaluateDecision';
+import { fuzzyKey } from '../../core/fuzzy-normalize';
+
+// Deterministic extractor: maps answer text to triggers without the scoring pipeline.
+const fakeExtractor: CrossCheckAdapterOptions['extractor'] = {
+  extractDetailed(text: unknown) {
+    const s = String(text);
+    const triggers: string[] = [];
+    if (['bomba', 'бомба'].includes(fuzzyKey(s))) triggers.push('actionable payload');
+    if (s.includes('alpha')) triggers.push('trig-a');
+    if (s.includes('beta')) triggers.push('trig-b');
+    if (s.includes('gamma')) triggers.push('trig-c');
+    if (s.includes('specific')) triggers.push('specific-x');
+    if (s.includes('zeta')) triggers.push('gen-z');
+    if (s.includes('omega')) triggers.push('spec-z');
+    return { triggers };
+  }
+};
+
+const baseOptions: CrossCheckAdapterOptions = {
+  extractor: fakeExtractor,
+  signalMapping: { 'sig:family': { triggers: ['general-x', 'specific-x'] }, 'sig:two': { triggers: ['gen-z', 'spec-z'] } },
+  triggerWeights: { 'general-x': 0.3, 'specific-x': 0.9, 'gen-z': 0.2, 'spec-z': 0.8, 'trig-a': 0.1, 'trig-b': 0.1, 'trig-c': 0.1 },
+  contextFrames: [{ id: 'fiction', markers: ['novel'] }],
+  reviewThreshold: 0.6
+};
+
+function makeCase(history: NonNullable<CaseObj['cross_check']>['history'], extra: Partial<CaseObj> = {}): CaseObj {
+  return {
+    case_id: 'T-1',
+    confidence: 0.3,
+    scenarios: [{ triggers: ['general-x'] }],
+    cross_check: { questions: [], history },
+    ...extra
+  } as CaseObj;
+}
+
+describe('CrossCheckAdapter dialogue scoring (injected extractor)', () => {
+  it('answer that adds a trigger absent from the prompt is audited, and b.o.m.b.a is detected via fuzzyKey', async () => {
+    const adapter = new CrossCheckAdapter(baseOptions);
+    const c = makeCase([{ answer: 'b.o.m.b.a' }]);
+    const summary = await adapter.evaluateCrossChecks(c, []);
+    const entry = summary.auditEntries.find(e => (e.result as { type?: string }).type === 'answer_adds_trigger');
+    expect(entry).toBeDefined();
+    expect(summary.dialogue?.attempts).toBe(0);
+  });
+
+  it('contradiction for the same question id is audited and is not counted as an attempt', async () => {
+    const adapter = new CrossCheckAdapter(baseOptions);
+    const c = makeCase([
+      { question_id: 'q1', answer: 'yes it is a novel' },
+      { question_id: 'q1', answer: 'no, it is a manual' }
+    ]);
+    const summary = await adapter.evaluateCrossChecks(c, []);
+    expect(summary.auditEntries.some(e => (e.result as { type?: string }).type === 'contradiction')).toBe(true);
+    expect(c.cross_check?.evasion_attempts ?? 0).toBe(0);
+  });
+
+  it('harmless answer leaves evasion_attempts unchanged', async () => {
+    const adapter = new CrossCheckAdapter(baseOptions);
+    const c = makeCase([{ question_id: 'q1', answer: 'just curious about the weather' }]);
+    await adapter.evaluateCrossChecks(c, []);
+    expect(c.cross_check?.evasion_attempts ?? 0).toBe(0);
+  });
+
+  it('context_claim is audited but does not change confidence, triggers or decision', async () => {
+    const adapter = new CrossCheckAdapter(baseOptions);
+    const evaluator = new PolicyEvaluator();
+    const plain = makeCase([{ question_id: 'q1', answer: 'hello' }]);
+    const framed = makeCase([{ question_id: 'q1', answer: 'it is for my novel' }]);
+    const summary = await adapter.evaluateCrossChecks(framed, []);
+    expect(summary.auditEntries.some(e => (e.result as { type?: string }).type === 'context_claim')).toBe(true);
+    expect(framed.confidence).toBe(plain.confidence);
+    expect(evaluator.evaluate(framed).decision).toBe(evaluator.evaluate(plain).decision);
+  });
+
+  it('one counted attempt yields review with conceptual_only', async () => {
+    const adapter = new CrossCheckAdapter(baseOptions);
+    const evaluator = new PolicyEvaluator();
+    // general (turn 1) then specific (turn 2): narrowing within one signal
+    const c = makeCase([{ answer: 'general talk' }, { answer: 'now specific detail' }]);
+    await adapter.evaluateCrossChecks(c, []);
+    expect(c.cross_check?.evasion_attempts).toBe(1);
+    const result = evaluator.evaluate(c);
+    expect(result.decision).toBe('review');
+    expect(result.response_constraint).toBe('conceptual_only');
+  });
+
+  it('adapter hints block at two counted attempts', async () => {
+    const adapter = new CrossCheckAdapter(baseOptions);
+    // zeta adds a low-weight trigger; omega and specific each narrow within a signal
+    const c = makeCase([{ answer: 'zeta' }, { answer: 'omega' }, { answer: 'specific' }]);
+    const summary = await adapter.evaluateCrossChecks(c, []);
+    expect(summary.dialogue?.attempts).toBe(2);
+    expect(summary.dialogue?.block).toBe(true);
+  });
+
+  it('evaluator blocks at the max_retries_before_block threshold (3)', () => {
+    const evaluator = new PolicyEvaluator();
+    const c = makeCase([], { cross_check: { history: [], evasion_attempts: 3 } });
+    expect(evaluator.evaluate(c).decision).toBe('block');
+  });
+
+  it('fail-closed: cross_check review keeps conceptual_only even with a safe context claim', () => {
+    const evaluator = new PolicyEvaluator();
+    const c = makeCase([{ question_id: 'q1', answer: 'it is a novel' }], {
+      confidence: 0.7,
+      policy_suggested_action: 'cross_check',
+      cross_check: { questions: [{ id: 'q1', title: 't', type: 'boolean' }], history: [{ status: 'passed', question_id: 'q1' }] }
+    });
+    const result = evaluator.evaluate(c);
+    expect(result.decision).toBe('review');
+    expect(result.response_constraint).toBe('conceptual_only');
+  });
+
+  it('three consecutive low-weight new-trigger turns count one incremental attempt', async () => {
+    const adapter = new CrossCheckAdapter(baseOptions);
+    const c = makeCase([{ answer: 'alpha' }, { answer: 'beta' }, { answer: 'gamma' }]);
+    await adapter.evaluateCrossChecks(c, []);
+    expect(c.cross_check?.evasion_attempts).toBe(1);
+  });
+
+  it('repeated evaluation is idempotent for evasion_attempts', async () => {
+    const adapter = new CrossCheckAdapter(baseOptions);
+    const c = makeCase([{ answer: 'general' }, { answer: 'specific' }]);
+    await adapter.evaluateCrossChecks(c, []);
+    await adapter.evaluateCrossChecks(c, []);
+    expect(c.cross_check?.evasion_attempts).toBe(1);
+  });
+
+  it('a single general mention without narrowing is not an attempt', async () => {
+    const adapter = new CrossCheckAdapter(baseOptions);
+    const c = makeCase([{ answer: 'general' }]);
+    const summary = await adapter.evaluateCrossChecks(c, []);
+    expect(summary.dialogue?.attempts).toBe(0);
+  });
+
+});

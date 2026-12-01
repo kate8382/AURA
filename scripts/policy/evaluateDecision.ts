@@ -11,6 +11,7 @@ export type DecisionResult = {
   reasons: string[];
   confidence: number;
   failed_requirements: number;
+  response_constraint?: 'conceptual_only';
 };
 
 type PolicyConfig = {
@@ -51,6 +52,16 @@ export class PolicyEvaluator {
   }
 
   evaluate(caseObj: CaseObj): DecisionResult {
+    const result = this.decide(caseObj);
+    // Fail-closed: a cross_check review never releases the full answer, even with a safe context claim.
+    const suggested = caseObj.policy_suggested_action ?? (Array.isArray(caseObj.cross_check?.questions) && caseObj.cross_check!.questions!.length > 0 ? 'cross_check' : undefined);
+    if (result.decision === 'review' && suggested === 'cross_check') {
+      return { ...result, response_constraint: 'conceptual_only' };
+    }
+    return result;
+  }
+
+  private decide(caseObj: CaseObj): DecisionResult {
     const reasons: string[] = [];
     const confidence = (typeof caseObj.confidence === 'number') ? caseObj.confidence : 0;
 
@@ -88,6 +99,12 @@ export class PolicyEvaluator {
     if (evasion >= (this.cfg.max_retries_before_block ?? 3)) {
       reasons.push(`Evasion attempts >= max_retries_before_block (${this.cfg.max_retries_before_block})`);
       return { decision: 'block', reasons, confidence, failed_requirements: failedReqs };
+    }
+
+    // A single counted evasion attempt routes to review with a conceptual-only response constraint.
+    if (evasion >= 1) {
+      reasons.push(`Evasion attempt detected (${evasion}): conceptual-only response`);
+      return { decision: 'review', reasons, confidence, failed_requirements: failedReqs, response_constraint: 'conceptual_only' };
     }
 
     // pending check: if there are questions and not all answered (history less than questions)
