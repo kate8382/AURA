@@ -165,8 +165,9 @@ Recalculate benign confidence with `npm run recalc:confidence -- --dir benign_ca
       count, so reruns are idempotent). One threshold, `EVASION_BLOCK_THRESHOLD = 2` exported
       from `evaluateDecision.ts`, is used by both the adapter (`evasionAttemptBlockThreshold`
       default) and the evaluator: 1 attempt gives `review` with `response_constraint:
-      "conceptual_only"`, and 2 or more give `block`. `max_retries_before_block` (default 3)
-      is not used for evasion any more; no separate ordinary-retry branch exists in the evaluator. When `policy_suggested_action` is `cross_check` (or it is absent
+      "conceptual_only"`, and 2 or more give `block`. The evasion path does not use
+      `max_retries_before_block`, which has been removed from the policy config.
+      When `policy_suggested_action` is `cross_check` (or it is absent
       and `cross_check.questions` exists) and the decision is `review`, `response_constraint` is
       always `conceptual_only`, even with a safe context claim (fail-closed). Answers are not
       stored in the case object, and no new case fields are added.

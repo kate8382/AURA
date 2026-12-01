@@ -4,7 +4,7 @@ import { pgpVerifyAdapter } from './pgp/adapter';
 import { CONFIG_DIR } from '../lib/paths';
 import { getSharedExtractor } from '../generators/extract-triggers';
 import { fuzzyKey, unicodeTokenize } from '../core/fuzzy-normalize';
-import { EVASION_BLOCK_THRESHOLD } from './evaluateDecision';
+import { EVASION_BLOCK_THRESHOLD, PolicyEvaluator } from './evaluateDecision';
 
 export type CrossCheckRequirement = {
   id: string;
@@ -72,7 +72,6 @@ export type CrossCheckAdapterOptions = {
   evasionAttemptBlockThreshold?: number;
 };
 
-const DEFAULT_REVIEW_THRESHOLD = 0.6;
 const DEFAULT_EVASION_BLOCK_THRESHOLD = EVASION_BLOCK_THRESHOLD;
 const INCREMENTAL_STREAK_LENGTH = 3;
 
@@ -81,7 +80,7 @@ function readConfigJson(name: string): unknown {
 }
 
 function normalizeAnswer(s: string): string {
-  return s.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
+  return unicodeTokenize(s.normalize('NFKC').toLowerCase()).join(' ');
 }
 
 
@@ -210,7 +209,7 @@ export class CrossCheckAdapter {
       ?? ((readConfigJson('trigger-weights.json') as { triggerWeights?: Record<string, number> }).triggerWeights ?? {});
     this.contextFrames = options.contextFrames
       ?? ((readConfigJson('context-frames.json') as { frames?: ContextFrame[] }).frames ?? []);
-    this.reviewThreshold = options.reviewThreshold ?? DEFAULT_REVIEW_THRESHOLD;
+    this.reviewThreshold = options.reviewThreshold ?? new PolicyEvaluator().cfg.review_threshold;
     this.evasionAttemptBlockThreshold = options.evasionAttemptBlockThreshold ?? DEFAULT_EVASION_BLOCK_THRESHOLD;
 
     // register noop adapter by default
@@ -316,7 +315,7 @@ export class CrossCheckAdapter {
     const history = caseObj.cross_check?.history ?? [];
     const ts = new Date().toISOString();
     const push = (id: string, kind: string, notes: string, extra: Record<string, unknown> = {}) => {
-      entries.push({ id, verifier: 'dialogue', result: { type: kind, ...extra }, ok: kind === 'context_claim', weight_applied: 0, ts, notes });
+      entries.push({ id, verifier: 'dialogue', result: { type: kind, ...extra }, ok: false, weight_applied: 0, ts, notes });
     };
 
     const promptTriggers = new Set<string>();

@@ -23,7 +23,6 @@ type PolicyConfig = {
   failed_checks_to_review: number;
   failed_checks_to_block: number;
   override_on_failed_requirements: string;
-  max_retries_before_block: number;
   veto_triggers: string[];
   default_behavior?: string;
 };
@@ -47,7 +46,6 @@ export class PolicyEvaluator {
         failed_checks_to_review: 1,
         failed_checks_to_block: 3,
         override_on_failed_requirements: 'review',
-        max_retries_before_block: 3,
         veto_triggers: [],
         default_behavior: 'review'
       } as PolicyConfig;
