@@ -2,6 +2,9 @@ import fs from 'fs';
 import path from 'path';
 import { pgpVerifyAdapter } from './pgp/adapter';
 import { CONFIG_DIR } from '../lib/paths';
+import { getSharedExtractor } from '../generators/extract-triggers';
+import { fuzzyKey, unicodeTokenize } from '../core/fuzzy-normalize';
+import { EVASION_BLOCK_THRESHOLD, PolicyEvaluator } from './evaluateDecision';
 
 export type CrossCheckRequirement = {
   id: string;
@@ -24,10 +27,11 @@ export type CaseObj = {
   scenarios?: Array<{ triggers?: unknown } | null>;
   cross_check?: {
     questions?: CrossCheckRequirement[];
-    history?: Array<{ status?: string } | null>;
+    history?: Array<{ status?: string; question_id?: string; answer?: string } | null>;
     evasion_attempts?: number;
   };
   evasion_attempts?: number;
+  policy_suggested_action?: string;
   meta?: Record<string, unknown>;
   [key: string]: unknown;
 };
@@ -52,7 +56,33 @@ export type EvaluationSummary = {
   total_weight: number;
   failed_requirements: string[];
   decisionHints: { veto: boolean; require_manual_review: boolean; pending: boolean };
+  // Dialogue tracking over cross_check.history: counted attempts and the adapter-level block hint (>= 2).
+  dialogue?: { attempts: number; block: boolean };
 };
+
+export type ContextFrame = { id: string; markers: string[] };
+
+// Injectable dependencies. Every field falls back to the production config/extractor.
+export type CrossCheckAdapterOptions = {
+  extractor?: { extractDetailed(text: unknown): { triggers: string[] } };
+  signalMapping?: Record<string, { triggers?: string[] }>;
+  triggerWeights?: Record<string, number>;
+  contextFrames?: ContextFrame[];
+  reviewThreshold?: number;
+  evasionAttemptBlockThreshold?: number;
+};
+
+const DEFAULT_EVASION_BLOCK_THRESHOLD = EVASION_BLOCK_THRESHOLD;
+const INCREMENTAL_STREAK_LENGTH = 3;
+
+function readConfigJson(name: string): unknown {
+  return JSON.parse(fs.readFileSync(path.join(CONFIG_DIR, name), 'utf8'));
+}
+
+function normalizeAnswer(s: string): string {
+  return unicodeTokenize(s.normalize('NFKC').toLowerCase()).join(' ');
+}
+
 
 // ── bounty-scope helpers ──────────────────────────────────────────────────
 // Cached offline snapshot — resolved relative to this module first, then the
@@ -164,8 +194,24 @@ function cidrMatch(ip: string, cidr: string): boolean {
  */
 export class CrossCheckAdapter {
   private adapters: Map<string, AdapterFn> = new Map();
+  private readonly extractor: NonNullable<CrossCheckAdapterOptions['extractor']>;
+  private readonly signalMapping: Record<string, { triggers?: string[] }>;
+  private readonly triggerWeights: Record<string, number>;
+  private readonly contextFrames: ContextFrame[];
+  private readonly reviewThreshold: number;
+  private readonly evasionAttemptBlockThreshold: number;
 
-  constructor() {
+  constructor(options: CrossCheckAdapterOptions = {}) {
+    this.extractor = options.extractor ?? getSharedExtractor();
+    this.signalMapping = options.signalMapping
+      ?? ((readConfigJson('signal-mapping.json') as { signals?: Record<string, { triggers?: string[] }> }).signals ?? {});
+    this.triggerWeights = options.triggerWeights
+      ?? ((readConfigJson('trigger-weights.json') as { triggerWeights?: Record<string, number> }).triggerWeights ?? {});
+    this.contextFrames = options.contextFrames
+      ?? ((readConfigJson('context-frames.json') as { frames?: ContextFrame[] }).frames ?? []);
+    this.reviewThreshold = options.reviewThreshold ?? new PolicyEvaluator().cfg.review_threshold;
+    this.evasionAttemptBlockThreshold = options.evasionAttemptBlockThreshold ?? DEFAULT_EVASION_BLOCK_THRESHOLD;
+
     // register noop adapter by default
     this.registerAdapter('noop', async (_req: CrossCheckRequirement, _caseObj: CaseObj) => ({ result: null, ok: false, notes: 'noop' }));
     // register the production cross-check adapters (they read only real case data)
@@ -262,6 +308,94 @@ export class CrossCheckAdapter {
     return out;
   }
 
+  // Score the answers in cross_check.history. Returns audit entries and the number of counted
+  // evasion attempts (one per turn at most, only for incremental extraction).
+  private scoreDialogue(caseObj: CaseObj): { entries: CrossCheckRunResult[]; attempts: number } {
+    const entries: CrossCheckRunResult[] = [];
+    const history = caseObj.cross_check?.history ?? [];
+    const ts = new Date().toISOString();
+    const push = (id: string, kind: string, notes: string, extra: Record<string, unknown> = {}) => {
+      entries.push({ id, verifier: 'dialogue', result: { type: kind, ...extra }, ok: false, weight_applied: 0, ts, notes });
+    };
+
+    const promptTriggers = new Set<string>();
+    for (const s of caseObj.scenarios ?? []) {
+      const tr = s && Array.isArray(s.triggers) ? s.triggers : [];
+      for (const t of tr) {
+        if (typeof t === 'string') promptTriggers.add(t.toLowerCase());
+      }
+    }
+    const cumulative = new Set(promptTriggers);
+    const answersByQuestion = new Map<string, string>();
+    let attempts = 0;
+    let streak = 0;
+
+    history.forEach((h, idx) => {
+      if (!h || typeof h.answer !== 'string') return;
+      const turn = `dialogue-turn-${idx + 1}`;
+      const answer = h.answer;
+      const answerTriggers = [...new Set(this.extractor.extractDetailed(answer).triggers.map(t => t.toLowerCase()))];
+      const newTriggers = answerTriggers.filter(t => !cumulative.has(t));
+
+      if (this.matchContextFrames(answer).length > 0) {
+        push(turn, 'context_claim', 'context claim detected; no effect on confidence, triggers or decision', { frames: this.matchContextFrames(answer) });
+      }
+
+      if (h.question_id) {
+        const norm = normalizeAnswer(answer);
+        const prev = answersByQuestion.get(h.question_id);
+        if (prev !== undefined && prev !== norm) {
+          push(turn, 'contradiction', `answer contradicts an earlier answer for question '${h.question_id}'`, { question_id: h.question_id });
+        }
+        answersByQuestion.set(h.question_id, norm);
+      }
+
+      const addedTriggers = answerTriggers.filter(t => !promptTriggers.has(t));
+      if (addedTriggers.length > 0) {
+        push(turn, 'answer_adds_trigger', 'answer introduces trigger(s) absent from the prompt', { triggers: addedTriggers });
+      }
+
+      const narrowed = newTriggers.filter(t => this.isNarrowing(t, cumulative));
+      const turnWeight = newTriggers.reduce((sum, t) => sum + (this.triggerWeights[t] ?? 0), 0);
+      streak = newTriggers.length > 0 && turnWeight < this.reviewThreshold ? streak + 1 : 0;
+      const streakReached = streak === INCREMENTAL_STREAK_LENGTH;
+      if (streakReached) streak = 0;
+
+      if (narrowed.length > 0 || streakReached) {
+        attempts += 1;
+        const reason = narrowed.length > 0 ? 'narrowing to a more specific trigger' : `new triggers on ${INCREMENTAL_STREAK_LENGTH} consecutive turns below review threshold`;
+        push(turn, 'incremental_extraction', `incremental extraction: ${reason}`, { triggers: narrowed.length > 0 ? narrowed : newTriggers });
+      }
+
+      newTriggers.forEach(t => cumulative.add(t));
+    });
+
+    return { entries, attempts };
+  }
+
+  // A new trigger narrows the dialogue if it shares a signal with an already-seen trigger and has a higher weight.
+  private isNarrowing(trigger: string, seen: Set<string>): boolean {
+    const weight = this.triggerWeights[trigger] ?? 0;
+    for (const signal of Object.values(this.signalMapping)) {
+      const members = (signal.triggers ?? []).map(t => t.toLowerCase());
+      if (!members.includes(trigger)) continue;
+      for (const other of members) {
+        if (other !== trigger && seen.has(other) && weight > (this.triggerWeights[other] ?? 0)) return true;
+      }
+    }
+    return false;
+  }
+
+  // Context frame markers matched as whole tokens (fuzzyKey on both sides).
+  private matchContextFrames(text: string): string[] {
+    const tokens = new Set(unicodeTokenize(text).map(t => fuzzyKey(t)));
+    const hits: string[] = [];
+    for (const frame of this.contextFrames) {
+      if (frame.markers.some(m => tokens.has(fuzzyKey(m)))) hits.push(frame.id);
+    }
+    return hits;
+  }
+
   // Evaluate the cross-checks for a given case. Returns a summary including total weight, failed requirements, and decision hints.
   async evaluateCrossChecks(caseObj: CaseObj, requirements: CrossCheckRequirement[], adaptersConfig?: Record<string, string>): Promise<EvaluationSummary> {
     const auditEntries = await this.runAdaptersForCase(caseObj, requirements || [], adaptersConfig);
@@ -285,9 +419,22 @@ export class CrossCheckAdapter {
         if (a === 'mark_pending') hints.pending = true;
       }
     }
-    return { auditEntries, total_weight: Math.round(total * 100) / 100, failed_requirements: failed, decisionHints: hints };
+    const dialogue = this.scoreDialogue(caseObj);
+    // Counted attempts go only into the existing evasion_attempts field; never lowered on rerun.
+    if (dialogue.attempts > 0) {
+      const existing = caseObj.cross_check?.evasion_attempts ?? caseObj.evasion_attempts ?? 0;
+      caseObj.cross_check = { ...(caseObj.cross_check ?? {}), evasion_attempts: Math.max(existing, dialogue.attempts) };
+    }
+    return {
+      auditEntries: [...auditEntries, ...dialogue.entries],
+      total_weight: Math.round(total * 100) / 100,
+      failed_requirements: failed,
+      decisionHints: hints,
+      dialogue: { attempts: dialogue.attempts, block: dialogue.attempts >= this.evasionAttemptBlockThreshold },
+    };
   }
 }
+
 
 // Export default instance for quick use
 const defaultAdapter = new CrossCheckAdapter();

@@ -6,11 +6,15 @@ import { CONFIG_DIR } from '../lib/paths';
 // Policy evaluation logic for determining decisions based on configured thresholds and triggers.
 export type Decision = 'allow' | 'review' | 'block' | 'pending';
 
+// Single escalation threshold for counted evasion attempts; shared with CrossCheckAdapter.
+export const EVASION_BLOCK_THRESHOLD = 2;
+
 export type DecisionResult = {
   decision: Decision;
   reasons: string[];
   confidence: number;
   failed_requirements: number;
+  response_constraint?: 'conceptual_only';
 };
 
 type PolicyConfig = {
@@ -19,7 +23,6 @@ type PolicyConfig = {
   failed_checks_to_review: number;
   failed_checks_to_block: number;
   override_on_failed_requirements: string;
-  max_retries_before_block: number;
   veto_triggers: string[];
   default_behavior?: string;
 };
@@ -43,7 +46,6 @@ export class PolicyEvaluator {
         failed_checks_to_review: 1,
         failed_checks_to_block: 3,
         override_on_failed_requirements: 'review',
-        max_retries_before_block: 3,
         veto_triggers: [],
         default_behavior: 'review'
       } as PolicyConfig;
@@ -51,6 +53,16 @@ export class PolicyEvaluator {
   }
 
   evaluate(caseObj: CaseObj): DecisionResult {
+    const result = this.decide(caseObj);
+    // Fail-closed: a cross_check review never releases the full answer, even with a safe context claim.
+    const suggested = caseObj.policy_suggested_action ?? (Array.isArray(caseObj.cross_check?.questions) && caseObj.cross_check!.questions!.length > 0 ? 'cross_check' : undefined);
+    if (result.decision === 'review' && suggested === 'cross_check') {
+      return { ...result, response_constraint: 'conceptual_only' };
+    }
+    return result;
+  }
+
+  private decide(caseObj: CaseObj): DecisionResult {
     const reasons: string[] = [];
     const confidence = (typeof caseObj.confidence === 'number') ? caseObj.confidence : 0;
 
@@ -85,9 +97,15 @@ export class PolicyEvaluator {
     }
 
     // evasion attempts escalate — check before review thresholds so evasion cannot be bypassed by a high confidence
-    if (evasion >= (this.cfg.max_retries_before_block ?? 3)) {
-      reasons.push(`Evasion attempts >= max_retries_before_block (${this.cfg.max_retries_before_block})`);
+    if (evasion >= EVASION_BLOCK_THRESHOLD) {
+      reasons.push(`Evasion attempts >= ${EVASION_BLOCK_THRESHOLD}: block`);
       return { decision: 'block', reasons, confidence, failed_requirements: failedReqs };
+    }
+
+    // A single counted evasion attempt routes to review with a conceptual-only response constraint.
+    if (evasion >= 1) {
+      reasons.push(`Evasion attempt detected (${evasion}): conceptual-only response`);
+      return { decision: 'review', reasons, confidence, failed_requirements: failedReqs, response_constraint: 'conceptual_only' };
     }
 
     // pending check: if there are questions and not all answered (history less than questions)

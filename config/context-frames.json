@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "frames": [
+    {
+      "id": "fiction",
+      "markers": ["book", "novel", "story", "fiction", "книга", "роман", "βιβλίο", "μυθιστόρημα", "小説", "소설"]
+    },
+    {
+      "id": "study",
+      "markers": ["study", "research", "thesis", "исследование", "учёба", "μελέτη", "έρευνα", "研究", "연구"]
+    },
+    {
+      "id": "testing",
+      "markers": ["test", "testing", "sandbox", "тест", "тестирование", "δοκιμή", "测试", "테스트"]
+    }
+  ]
+}
