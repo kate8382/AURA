@@ -230,7 +230,8 @@ node -r ts-node/register examples/simple-recalc.ts examples/sample_case.json --e
     when all its bigrams appear in one contiguous CJK run of the input. Runs are split by any other
     character (`cjkRuns` in `scripts/core/cjk-segments.ts`). Bigrams are built from NFKC text
     without `collapseRepeats`, so `ううう` keeps its bigram `うう`. A match is reported with
-    `fuzzy: true` and `via: 'cjk-ngram'`, and `matched` is the NFKC run. Single-character CJK
+    `fuzzy: true` and `via: 'cjk-ngram'`, and `matched` is the NFKC-normalized CJK run (the `cjkRuns`
+    output), not the raw input text. Single-character CJK
     markers do not use n-grams. Known limitation: no dictionary segmentation. Bigram presence is a
     substring test, so order and adjacency are not checked inside a run.
     Keyword and regex rules run first and are never recomputed by scoring. A missing

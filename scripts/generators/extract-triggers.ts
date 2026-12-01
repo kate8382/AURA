@@ -714,14 +714,14 @@ export function createExtractor(options?: ExtractorOptions): TriggerExtractor {
       }
       // Concept markers: one input token per marker, compared via fuzzyKey on both sides.
       for (const marker of set.markers) {
+        if (contentTokenSet.has(marker)) {
+          matchedCues.push({ cue: marker, matched: marker, fuzzy: false });
+          continue;
+        }
         // CJK markers (>= 2 code points) match by bigrams inside one raw CJK run (#186).
         if (isCjkMarker(marker)) {
           const run = findCjkNgramRun(marker, cjkRunList);
           if (run !== undefined) matchedCues.push({ cue: marker, matched: run, fuzzy: true, via: 'cjk-ngram' });
-          continue;
-        }
-        if (contentTokenSet.has(marker)) {
-          matchedCues.push({ cue: marker, matched: marker, fuzzy: false });
           continue;
         }
         const key = fuzzyKey(marker);
