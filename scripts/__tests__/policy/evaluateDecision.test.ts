@@ -67,6 +67,21 @@ describe('PolicyEvaluator fail-closed routing (#156)', () => {
     expect(r).toMatchObject({ decision: 'review', policy_suggested_action: 'none', response_constraint: 'none' });
   });
 
+  it('keeps pending but applies conceptual-only to a scoring-only doubtful match', () => {
+    const c = caseWith({
+      cross_check: {
+        questions: [{ id: 'q1', title: 'Context?', type: 'string', evidence_weight: 0.1 } as any],
+        history: [],
+      },
+    });
+    const r = evaluator.evaluate(c, scoringOnly);
+    expect(r).toMatchObject({
+      decision: 'pending',
+      policy_suggested_action: 'cross_check',
+      response_constraint: 'conceptual_only',
+    });
+  });
+
   it('blocks on evasion_attempts >= 2 regardless of the scoring branch', () => {
     const c = caseWith({ cross_check: { evasion_attempts: 2 } });
     const r = evaluator.evaluate(c, scoringOnly);

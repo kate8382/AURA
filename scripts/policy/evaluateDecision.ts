@@ -142,7 +142,10 @@ export class PolicyEvaluator {
     // pending check: if there are questions and not all answered (history less than questions)
     if (questions.length > 0 && history.length < questions.length) {
       reasons.push('Awaiting cross-check answers');
-      return { decision: 'pending', reasons, confidence, failed_requirements: failedReqs };
+      // Fail-closed even while pending: a doubtful scoring-only match keeps the conceptual-only constraint.
+      const scoringOnlyDoubt = confidence < (this.cfg.review_threshold ?? 0.6) && this.isScoringOnly(triggers, provenance);
+      if (scoringOnlyDoubt) reasons.push(`Scoring-only trigger match below review_threshold (${this.cfg.review_threshold}): conceptual-only`);
+      return { decision: 'pending', reasons, confidence, failed_requirements: failedReqs, scoring_only_review: scoringOnlyDoubt };
     }
 
     // escalation by failed requirements
