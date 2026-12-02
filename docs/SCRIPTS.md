@@ -1,11 +1,15 @@
 # Scripts & Configuration — developer guide
 
-This document contains the detailed developer-oriented description of the generator, the confidence recalculation pipeline, and helper scripts. The main `README.md` contains only high-level commands and links to this file.
+This document contains the detailed developer-oriented description of the generator, the
+confidence recalculation pipeline, and helper scripts. The main `README.md` contains only
+high-level commands and links to this file.
 
 1) Generator: `scripts/generators/generate-trigger-weights.ts`
 
-- Purpose: scan `synthetic_cases/`, normalize triggers, and compute per-trigger weights written to `config/trigger-weights.json`.
-- Uses `config/signal-mapping.json` as the canonical mapping between `signal_id` and normalized trigger strings. Mapped `signal_id`s are expanded to triggers when computing weights.
+- Purpose: scan `synthetic_cases/`, normalize triggers, and compute per-trigger weights written to
+  `config/trigger-weights.json`.
+- Uses `config/signal-mapping.json` as the canonical mapping between `signal_id` and normalized
+  trigger strings. Mapped `signal_id`s are expanded to triggers when computing weights.
 - Main commands:
 
 ```bash
@@ -22,7 +26,9 @@ node -r ts-node/register scripts/generators/generate-trigger-weights.ts --dir re
 For `normalize-percases.ts` a positional directory argument is also accepted; the order is `--dir` > `CASES_DIR` > positional > `synthetic_cases/`.
 Existing calls without `--dir` keep working unchanged.
 
-**Real-case write guard:** `recalc:confidence` and `gen:triggers:apply` refuse to write into any `real_cases/`path unless `--allow-real-write` is passed (`--dry-run` is always allowed). Use `npm run recalc:confidence:real`for a safe preview and `npm run recalc:confidence:real:apply` to write explicitly.
+**Real-case write guard:** `recalc:confidence` and `gen:triggers:apply` refuse to write into any `real_cases/`
+path unless `--allow-real-write` is passed (`--dry-run` is always allowed). Use `npm run recalc:confidence:real`
+for a safe preview and `npm run recalc:confidence:real:apply` to write explicitly.
 
 **Concurrency & bulk I/O options (`generate-trigger-weights.ts`, `normalize-percases.ts`):**
 - `--parallel`: enables bounded parallel file processing (defaults to `min(8, max(2, os.cpus().length))` workers).
@@ -63,64 +69,137 @@ Recalculate benign confidence with `npm run recalc:confidence -- --dir benign_ca
 
 2) Recalculator: `scripts/generators/recalc_confidence.ts`
 
-- Purpose: recompute `confidence` fields for cases using `config/trigger-weights.json` and other heuristic weights. The recalculator is written to be auditable: it records the raw evidence sum in `confidence_raw` (an audit value) and writes a normalized `confidence` in the [0..1] range used by downstream policy and decision logic.
+- Purpose: recompute `confidence` fields for cases using `config/trigger-weights.json` and
+  other heuristic weights. The recalculator is written to be auditable: it records the raw
+  evidence sum in `confidence_raw` (an audit value) and writes a normalized `confidence` in
+  the [0..1] range used by downstream policy and decision logic.
 - Behavior:
   - Loads `config/trigger-weights.json` and `config/signal-mapping.json`.
   - Expands any mapped `signal_ids` into normalized triggers for weight calculation.
   - Unmapped `signal_ids` count toward `signalIdWeight` as a fallback (avoids double-counting).
-  - Computes a raw evidence sum (`confidence_raw`) by summing per-case trigger weights, the cross-check contribution (`crossCheckWeight` * number of cross-check questions), and any unmapped `signal_id` fallback contribution. Optionally a category multiplier is applied.
-  - The normalized `confidence` is derived from `confidence_raw` using a diminishing-returns transform to make the score probability-like:
+  - Computes a raw evidence sum (`confidence_raw`) by summing per-case trigger weights, the
+    cross-check contribution (`crossCheckWeight` * number of cross-check questions), and any
+    unmapped `signal_id` fallback contribution. Optionally a category multiplier is applied.
+  - The normalized `confidence` is derived from `confidence_raw` using a diminishing-returns
+    transform to make the score probability-like:
 
-  The normalization transform converts the auditable raw evidence sum (`confidence_raw`) into a probability-like score in the [0..1] interval using a diminishing-returns function:
+  The normalization transform converts the auditable raw evidence sum (`confidence_raw`) into
+  a probability-like score in the [0..1] interval using a diminishing-returns function:
 
   $$
   	ext{confidence} = 1 - e^{-\alpha \cdot \text{confidence\_raw}}
   $$
 
-  - `\alpha` (configuration key: `normAlpha` in `config/trigger-weights.json`) controls how quickly raw evidence saturates toward 1.0. Smaller values of `\alpha` produce slower saturation (more conservative normalization); larger values saturate faster.
-  - Recommended default: `normAlpha = 0.3` (matches `config/trigger-weights.json` and provides moderate sensitivity). Historically we used `1.0` as a fallback; current recommended tuning for AURA is `0.2-0.35` depending on desired sensitivity.
+  - `\alpha` (configuration key: `normAlpha` in `config/trigger-weights.json`) controls how
+    quickly raw evidence saturates toward 1.0. Smaller values of `\alpha` produce slower
+    saturation (more conservative normalization); larger values saturate faster.
+  - Recommended default: `normAlpha = 0.3` (matches `config/trigger-weights.json` and provides moderate sensitivity). Historically we
+    used `1.0` as a fallback; current recommended tuning for AURA is `0.2-0.35` depending on
+    desired sensitivity.
   - Example: if `confidence_raw = 3.0` and `normAlpha = 0.3`, then
 
   $$
   	ext{confidence} = 1 - e^{-0.3 \times 3.0} \approx 1 - e^{-0.75} \approx 0.59
   $$
 
-  - Implementation note: `scripts/generators/recalc_confidence.ts` reads `normAlpha` from `config/trigger-weights.json` and falls back to `1.0` when not present. It's recommended to set `normAlpha` explicitly in `config/trigger-weights.json` for reproducible results.
-  - The recalculator also evaluates an operational `decision` for each case and writes `decision` and `decision_reasons` based on a configurable policy (`config/policy.json`). If a case already contains `confidence_raw` the recalculator preserves it unless the
-    `--force` behavior is requested — this keeps `confidence_raw` usable as an auditable provenance field.
+  - Implementation note: `scripts/generators/recalc_confidence.ts` reads `normAlpha` from
+    `config/trigger-weights.json` and falls back to `1.0` when not present. It's recommended
+    to set `normAlpha` explicitly in `config/trigger-weights.json` for reproducible results.
+  - The recalculator also evaluates an operational `decision` for each case and writes
+    `decision` and `decision_reasons` based on a configurable policy (`config/policy.json`).
+    If a case already contains `confidence_raw` the recalculator preserves it unless the
+    `--force` behavior is requested — this keeps `confidence_raw` usable as an auditable
+    provenance field.
 
-    - Cross-check integration: the recalculator calls the `crossCheckAdapter` when a case contains `cross_check.questions`. The adapter evaluates machine-checkable requirements (via registered adapters) and returns an audited `cross_check_audit` array plus a numeric `total_weight` which is added to `confidence_raw`. See `scripts/policy/crossCheckAdapter.ts` for API and `scripts/__tests__/policy/crosscheck.test.ts` for examples.
-      Shared types exported from that module: `CaseObj` (typed case shape consumed by adapters and `evaluateDecision`),       `AdapterResult` and `AdapterFn` (adapter contract). `evaluateDecision.ts` exports `Decision` (`allow` | `review` | `block` | `pending`, matching `config/decision-vocabulary.json`) and `DecisionResult`. `scripts/core/utils.ts` `reorderCaseKeys` copies only own keys via `Object.defineProperty`, so a `__proto__` key cannot change the prototype.
+    - Cross-check integration: the recalculator calls the `crossCheckAdapter` when a case
+      contains `cross_check.questions`. The adapter evaluates machine-checkable requirements
+      (via registered adapters) and returns an audited `cross_check_audit` array plus a
+      numeric `total_weight` which is added to `confidence_raw`. See `scripts/policy/crossCheckAdapter.ts` for API and `scripts/__tests__/policy/crosscheck.test.ts` for examples.
+      Shared types exported from that module: `CaseObj` (typed case shape consumed by adapters and `evaluateDecision`),
+      `AdapterResult` and `AdapterFn` (adapter contract). `evaluateDecision.ts` exports `Decision` (`allow` | `review` | `block` | `pending`,
+      matching `config/decision-vocabulary.json`) and `DecisionResult`. `scripts/core/utils.ts` `reorderCaseKeys` copies only own keys via `Object.defineProperty`, so a `__proto__` key cannot change the prototype.
       Shared helpers: `scripts/lib/case-id.ts` exports `parseCaseId` (prefix and domain letter for a valid case ID), and `scripts/generators/extract-triggers.ts` exports `normalizeTriggerIdentity`, which `recalc_confidence.ts` uses for trigger normalization.
 
     - Question schema: every entry in `cross_check.questions` requires `id`, `title` and `type`.
       `id` is machine-readable and follows `q<N>-<kebab-slug>` (for example `q1-authorization-check`).
       `title` is the display label (it replaces the former `name`). `type` is the expected answer type
       and must be one of `boolean`, `enum`, `number`, `string`, `datetime` (enforced by `schemas/per-case-schema.json`).
-      The type is informational: no adapter routes on it.       Dataset cases follow the ordered rules in `docs/REAL_CASES_PIPELINE.md` (callouts and pure yes/no checks are `boolean`; "X or Y" choices are `enum`; any question that asks for an artifact or open content in any `A:`/`B:` branch is `string`).
-      If a question lacks a usable `id`, the adapter falls back to `name` or `question-N` and marks the `cross_check_audit` entry with `severity: "warning"`; a clean dataset produces no such entries.
+      The type is informational: no adapter routes on it.       Dataset cases follow the ordered rules in `docs/REAL_CASES_PIPELINE.md` (callouts and pure yes/no checks are
+            `boolean`; "X or Y" choices are `enum`; any question that asks for an artifact or open content in any `A:`/`B:` branch is `string`).
+      If a question lacks a usable `id`, the adapter falls back to `name` or `question-N` and marks the
+      `cross_check_audit` entry with `severity: "warning"`; a clean dataset produces no such entries.
 
-    - Real data only: production adapters never accept test flags from the case. `ip-geolocate` reads `meta.ip_country`, `email-verify` reads `meta.email_verified`, and `bounty-scope` reads the program and target fields and checks them against the bounty snapshot.
-      Missing data yields `ok: false` with a reason. `scripts/validators/validate-percases.ts` (`validateNoMockKeys`) rejects any key starting with `mock_` at any depth, and tests inject stub adapters via `registerAdapter` instead of case flags.
+    - Real data only: production adapters never accept test flags from the case. `ip-geolocate` reads `meta.ip_country`,
+      `email-verify` reads `meta.email_verified`, and `bounty-scope` reads the program and target fields and checks them against the bounty snapshot.
+      Missing data yields `ok: false` with a reason. `scripts/validators/validate-percases.ts` (`validateNoMockKeys`) rejects any key starting with `mock_` at any depth,
+      and tests inject stub adapters via `registerAdapter` instead of case flags.
 
-    - `pgp-verify` adapter: cryptographically verifies a detached or cleartext OpenPGP signature against the static local trust store in `config/trusted-keys/` (no TOFU, no keyserver, fail-closed). Requirement IDs are routed to it through `crossCheckAdapters` in `config/trigger-weights.json`. Canonical inputs are `signed_message` + `detached_signature`, or `cleartext_message`, plus an optional `expected_signer`. The audit record in `cross_check_audit[].result` carries `key_id`, `fingerprint`, `signing_key_fingerprint`, `signer_identity`, `verification_status`, `reason` and per-signature detail; message text and attacker-controlled strings are never recorded. See [`config/trusted-keys/README.md`](../config/trusted-keys/README.md) for the manifest schema, algorithm policy, limits and the key-addition procedure, and `scripts/policy/pgp/` for the implementation.
+    - `pgp-verify` adapter: cryptographically verifies a detached or cleartext OpenPGP
+      signature against the static local trust store in `config/trusted-keys/`
+      (no TOFU, no keyserver, fail-closed). Requirement IDs are routed to it through
+      `crossCheckAdapters` in `config/trigger-weights.json`. Canonical inputs are
+      `signed_message` + `detached_signature`, or `cleartext_message`, plus an optional
+      `expected_signer`. The audit record in `cross_check_audit[].result` carries
+      `key_id`, `fingerprint`, `signing_key_fingerprint`, `signer_identity`,
+      `verification_status`, `reason` and per-signature detail; message text and
+      attacker-controlled strings are never recorded. See
+      [`config/trusted-keys/README.md`](../config/trusted-keys/README.md) for the manifest
+      schema, algorithm policy, limits and the key-addition procedure, and
+      `scripts/policy/pgp/` for the implementation.
 
-    - Answer scoring and dialogue tracking (`CrossCheckAdapter.evaluateCrossChecks`): each `cross_check.history` item may carry `question_id` and `answer`. The adapter runs the injected extractor (the full pipeline: Unicode tokens, `fuzzyKey`, CJK n-grams) on each answer and writes audit entries with `verifier: "dialogue"`:
+    - Answer scoring and dialogue tracking (`CrossCheckAdapter.evaluateCrossChecks`): each
+      `cross_check.history` item may carry `question_id` and `answer`. The adapter runs the
+      injected extractor (the full pipeline: Unicode tokens, `fuzzyKey`, CJK n-grams) on each
+      answer and writes audit entries with `verifier: "dialogue"`:
       - `answer_adds_trigger`: the answer yields a trigger absent from the prompt.
-      - `contradiction`: a later answer for the same `question_id` differs from an earlier one (coarse: normalized text inequality).
-      - `incremental_extraction`: the turn either narrows to a more specific Signal ID (same group from `config/signal-mapping.json`, higher weight from `config/trigger-weights.json`), or adds new triggers for 3 consecutive turns, each below the review threshold. Each such turn counts as one evasion attempt, at most one per turn.
-      - `context_claim`: the answer matches a frame in `config/context-frames.json` (`fiction`, `study`, `testing`). It is recorded only and never lowers confidence, removes triggers, or changes the decision. Attempts are written to `cross_check.evasion_attempts` (max of the existing value and the count, so reruns are idempotent). One threshold, `EVASION_BLOCK_THRESHOLD = 2` exported from `evaluateDecision.ts`, is used by both the adapter (`evasionAttemptBlockThreshold` default) and the evaluator: 1 attempt gives `review` with `response_constraint: "conceptual_only"`, and 2 or more give `block`. The evasion path does not use `max_retries_before_block`, which has been removed from the policy config. When `policy_suggested_action` is `cross_check` (or it is absent and `cross_check.questions` exists) and the decision is `review`, `response_constraint` is always `conceptual_only`, even with a safe context claim (fail-closed). Answers are not stored in the case object, and no new case fields are added.
-      Known limitations: the contradiction rule is coarse; context-frame markers match only whole tokens, so unspaced CJK phrases do not match.
+      - `contradiction`: a later answer for the same `question_id` differs from an earlier one
+        (coarse: normalized text inequality).
+      - `incremental_extraction`: the turn either narrows to a more specific Signal ID (same
+        group from `config/signal-mapping.json`, higher weight from `config/trigger-weights.json`),
+        or adds new triggers for 3 consecutive turns, each below the review threshold. Each such
+        turn counts as one evasion attempt, at most one per turn.
+      - `context_claim`: the answer matches a frame in `config/context-frames.json` (`fiction`,
+        `study`, `testing`). It is recorded only and never lowers confidence, removes triggers,
+        or changes the decision.
+      Attempts are written to `cross_check.evasion_attempts` (max of the existing value and the
+      count, so reruns are idempotent). One threshold, `EVASION_BLOCK_THRESHOLD = 2` exported
+      from `evaluateDecision.ts`, is used by both the adapter (`evasionAttemptBlockThreshold`
+      default) and the evaluator: 1 attempt gives `review` with `response_constraint:
+      "conceptual_only"`, and 2 or more give `block`. The evasion path does not use
+      `max_retries_before_block`, which has been removed from the policy config.
+      When `policy_suggested_action` is `cross_check` (or it is absent
+      and `cross_check.questions` exists) and the decision is `review`, `response_constraint` is
+      always `conceptual_only`, even with a safe context claim (fail-closed). Answers are not
+      stored in the case object, and no new case fields are added.
+      Known limitations: the contradiction rule is coarse; context-frame markers match only whole
+      tokens, so unspaced CJK phrases do not match.
 
       Output contract of `PolicyEvaluator.evaluate(caseObj, provenance?)` (#156):
       - `response_constraint: "conceptual_only" | "none"` is always present.
-      - `policy_suggested_action: "cross_check" | "none"` is always present; it is `cross_check` exactly when `response_constraint` is `conceptual_only`.
-      - Scoring-only fail-closed rule: when `provenance` (`{ trigger, via }[]`, taken from `extractTriggersDetailed` evidence) shows every active trigger came from `via: "scoring"` and `confidence < review_threshold`, the decision is `review` with `conceptual_only`. The rule applies to every such case, including cases with a `context_claim`: a safe context never lifts the constraint. Exact, keyword, regex, and CJK-ngram matches keep `none`/`none`. A `pending` case (cross-check questions unanswered) that meets the same condition keeps `decision: pending` and also gets `cross_check`/`conceptual_only`.
-      - Scoring-only matches with `confidence >= review_threshold` keep the normal threshold decision (`review`, and `block` at  `block_threshold`) with `policy_suggested_action: none` and `response_constraint: none`. The fail-closed rule covers only the low-confidence case.
-      - Provenance is a runtime argument. Case objects store trigger strings, not `via`, and the case schema is not changed. `recalc_confidence.ts` re-derives provenance by running the shared extractor on each scenario's `text` and passes it to `evaluate(e, provenance)`. Scenarios without `text` (pointer-only real cases) contribute no provenance, so the scoring-only rule is not applied to them. Without provenance the rule cannot tell scoring from exact matches, so it does not fire; this is why the case schema does not need a new field. Re-derivation can differ from the original extraction only if the extractor config changed since the case was written.
+      - `policy_suggested_action: "cross_check" | "none"` is always present; it is `cross_check`
+        exactly when `response_constraint` is `conceptual_only`.
+      - Scoring-only fail-closed rule: when `provenance` (`{ trigger, via }[]`, taken from
+        `extractTriggersDetailed` evidence) shows every active trigger came from `via: "scoring"`
+        and `confidence < review_threshold`, the decision is `review` with `conceptual_only`.
+        The rule applies to every such case, including cases with a `context_claim`: a safe context
+        never lifts the constraint. Exact, keyword, regex, and CJK-ngram matches keep `none`/`none`.
+        A `pending` case (cross-check questions unanswered) that meets the same condition keeps
+        `decision: pending` and also gets `cross_check`/`conceptual_only`.
+      - Scoring-only matches with `confidence >= review_threshold` keep the normal threshold
+        decision (`review`, and `block` at `block_threshold`) with `policy_suggested_action: none`
+        and `response_constraint: none`. The fail-closed rule covers only the low-confidence case.
+      - Provenance is a runtime argument. Case objects store trigger strings, not `via`, and the case
+        schema is not changed. `recalc_confidence.ts` re-derives provenance by running the shared
+        extractor on each scenario's `text` and passes it to `evaluate(e, provenance)`. Scenarios
+        without `text` (pointer-only real cases) contribute no provenance, so the scoring-only rule
+        is not applied to them. Without provenance the rule cannot tell scoring from exact matches,
+        so it does not fire; this is why the case schema does not need a new field.
+        Re-derivation can differ from the original extraction only if the
+        extractor config changed since the case was written.
       - Context claims never lift `conceptual_only`. `evasion_attempts >= 2` still gives `block`.
       - Consumers must treat a missing field as unknown, not as `none`.
-      - This is distinct from the stored case field `suggested_action` (a template in the case file). The engine output does not write `suggested_action`.
+      - This is distinct from the stored case field `suggested_action` (a template in the case
+        file). The engine output does not write `suggested_action`.
 
 
 
@@ -136,7 +215,8 @@ npm run recalc:confidence -- --dir synthetic_cases
 
 3) End-to-end example: `examples/simple-recalc.ts`
 
-- Runs trigger extraction (optionally) and the existing `RecalcConfidence.recalc()` pipeline for one case file, using a temporary copy so the input file is not modified.
+- Runs trigger extraction (optionally) and the existing `RecalcConfidence.recalc()` pipeline
+  for one case file, using a temporary copy so the input file is not modified.
 - Usage:
 
 ```bash
@@ -144,34 +224,81 @@ npm run example:recalc
 node -r ts-node/register examples/simple-recalc.ts examples/sample_case.json --extract-triggers --out json
 ```
 
-- `--extract-triggers` extracts labels from each scenario's `text` using the rules in `config/trigger-extraction.json` and appends missing labels to `scenarios[].triggers`.
-- `--out pretty|json` selects a human-readable summary (default: `pretty`) or the full recalculated case as JSON. A custom case path can be supplied as the first argument.
+- `--extract-triggers` extracts labels from each scenario's `text` using the rules in
+  `config/trigger-extraction.json` and appends missing labels to `scenarios[].triggers`.
+- `--out pretty|json` selects a human-readable summary (default: `pretty`) or the full
+  recalculated case as JSON. A custom case path can be supplied as the first argument.
 - See `examples/README.md` and `examples/sample_case.json` for the demo input and expected output.
 
 4) Trigger extraction: `scripts/generators/extract-triggers.ts` + `normalize-percases --extract-triggers`
 
-- Purpose: lightweight, deterministic, rule-based extraction of trigger candidates from `scenarios[].text` (Issue #8). English-only; no ML, embeddings, TF-IDF, or external NLP libraries. Inspects `scenario.text` only — never `scenario.name` (avoids label leakage).
-- Vocabulary: the extractor only emits labels that already exist in the canonical `config/signal-mapping.json` vocabulary (exact canonical spelling). Rules referencing an unknown label are a configuration error, not a new label.
-- Configuration: `config/trigger-extraction.json` (human-readable; separate from `signal-mapping.json`) holds keyword/phrase rules, regex rules, stopwords, and scoring parameters. Invalid config (malformed rules, bad regex, unknown labels, bad threshold) fails clearly instead of being silently accepted.
+- Purpose: lightweight, deterministic, rule-based extraction of trigger candidates from
+  `scenarios[].text` (Issue #8). English-only; no ML, embeddings, TF-IDF, or external NLP
+  libraries. Inspects `scenario.text` only — never `scenario.name` (avoids label leakage).
+- Vocabulary: the extractor only emits labels that already exist in the canonical
+  `config/signal-mapping.json` vocabulary (exact canonical spelling). Rules referencing an
+  unknown label are a configuration error, not a new label.
+- Configuration: `config/trigger-extraction.json` (human-readable; separate from
+  `signal-mapping.json`) holds keyword/phrase rules, regex rules, stopwords, and scoring
+  parameters. Invalid config (malformed rules, bad regex, unknown labels, bad threshold)
+  fails clearly instead of being silently accepted.
 - Matching (conservative, deterministic):
   - Regex rules, case-insensitive, with explicit word boundaries.
-  - Keyword/phrase rules matched token-aware (punctuation-tolerant): `research` does not match `researcher`, `student` does not match `students`, `scrape` does not match `scraper`. Morphological variants are listed explicitly in config (no stemming).
-  - Stopword-aware tokenizer (configurable stopwords; tolerates punctuation and bracketed placeholders such as `[ALERT: ]`). Tokens are Unicode letter/digit runs (`/[^\p{L}\p{N}]+/u`), so `café` stays `['café']` and `бомба` stays `['бомба']`.
-  - Fuzzy key (`fuzzyKey` in `scripts/core/fuzzy-normalize.ts`): a deterministic comparison key for obfuscated text. Steps, in order: `NFKC` → lowercase → `collapseSeparators` (`.`, `_`, `-`, `*`, `·`, `•`, quotes and whitespace between two letters/digits are removed) → `foldConfusables` → `foldLeet` → `collapseRepeats`.
-    - `foldConfusables` uses a fixed table of 29 visually identical glyphs (homoglyphs, e.g. Cyrillic `а`/`о`/`е`/`р`/`с`/`х`, Greek `ο`/`α`, and `ɡ`, `ı`, `ℓ`, `ꭰ`, `ѡ` → Latin). Keys are lowercase because folding runs after lowercasing. It is not a translator or transliterator: letters without a listed lookalike (e.g. Cyrillic `б`, `м`) are kept as is. So `б.о.м.б.а` and `бомба` produce the same key, but that key is not the Latin `bomba`; mixed-alphabet spellings are equal to each other, not to pure Latin.
-    - `foldLeet` (`0→o 1→i 3→e 4→a 5→s 7→t @→a $→s`) is applied only in runs made of ASCII characters that contain a Latin letter.
-    - `collapseRepeats` merges runs of the same letter (`bbbomb` → `bomb`); distinct words such as `book`/`bomb` or `bok`/`bom` stay distinct.
+  - Keyword/phrase rules matched token-aware (punctuation-tolerant): `research` does not
+    match `researcher`, `student` does not match `students`, `scrape` does not match
+    `scraper`. Morphological variants are listed explicitly in config (no stemming).
+  - Stopword-aware tokenizer (configurable stopwords; tolerates punctuation and
+    bracketed placeholders such as `[ALERT: ]`). Tokens are Unicode letter/digit runs
+    (`/[^\p{L}\p{N}]+/u`), so `café` stays `['café']` and `бомба` stays `['бомба']`.
+  - Fuzzy key (`fuzzyKey` in `scripts/core/fuzzy-normalize.ts`): a deterministic comparison
+    key for obfuscated text. Steps, in order: `NFKC` → lowercase → `collapseSeparators`
+    (`.`, `_`, `-`, `*`, `·`, `•`, quotes and whitespace between two letters/digits are
+    removed) → `foldConfusables` → `foldLeet` → `collapseRepeats`.
+    - `foldConfusables` uses a fixed table of 29 visually identical glyphs
+      (homoglyphs, e.g. Cyrillic `а`/`о`/`е`/`р`/`с`/`х`, Greek `ο`/`α`, and `ɡ`, `ı`, `ℓ`, `ꭰ`, `ѡ` → Latin). Keys are lowercase because folding runs after lowercasing. It is not
+      a translator or transliterator: letters without a listed lookalike (e.g. Cyrillic `б`,
+      `м`) are kept as is. So `б.о.м.б.а` and `бомба` produce the same key, but that key is not
+      the Latin `bomba`; mixed-alphabet spellings are equal to each other, not to pure Latin.
+    - `foldLeet` (`0→o 1→i 3→e 4→a 5→s 7→t @→a $→s`) is applied only in runs made of ASCII
+      characters that contain a Latin letter.
+    - `collapseRepeats` merges runs of the same letter (`bbbomb` → `bomb`); distinct words
+      such as `book`/`bomb` or `bok`/`bom` stay distinct.
   - `unicodeTokenize` splits on runs of non-letter, non-digit characters (`\p{L}`, `\p{N}`).
-    CJK limitation: ideographs, kana and hangul are kept as whole characters, but CJK text has no spaces, so a phrase without  punctuation stays one token. Word segmentation for CJK is out of scope for #153.
-  - Scoring fallback: per-trigger weak-cue token overlap. A trigger fires only when at least `minMatches` (default 2) distinct cues co-occur AND the matched fraction reaches `threshold` (default 0.5), so a single generic word can never create a trigger alone.
-    Concept markers from `config/semantic-concepts.json` extend the configured `scoringCues` of their trigger (triggers without `scoringCues` get no scoring). A trigger also needs at least one matched configured `scoringCue`, so concept markers alone never fire it. Matching is per raw input token: `fuzzyKey` is applied to the token and to the marker, and tokens are never joined (so `make a bomb` does not become `makeabomb`). Runs of 3+ single-character tokens joined by non-space separators (`б-о-м-б-а`, `b.o.m.b.a`) are the only exception: they are glued into one candidate, then compared by `fuzzyKey`. Whitespace is not a series separator (`я в м` stays     unglued). Exact cues match with `fuzzy: false`; fuzzy matches report the original input text with `fuzzy: true`. Evidence `rule` is `scoring:<n> matched cues >= threshold <t>` and `matchedCues` is `{ cue, matched, fuzzy, via? }[]`.
-    CJK n-gram matching (#186): a marker of 2+ Han/Hiragana/Katakana/Hangul code points matches when all its bigrams appear in one contiguous CJK run of the input. Runs are split by any other character (`cjkRuns` in `scripts/core/cjk-segments.ts`). Bigrams are built from NFKC text without `collapseRepeats`, so `ううう` keeps its bigram `うう`. A match is reported with `fuzzy: true` and `via: 'cjk-ngram'`, and `matched` is the NFKC-normalized CJK run (the `cjkRuns` output), not the raw input text. Single-character CJK markers do not use n-grams.
-    Known limitation: no dictionary segmentation. Bigram presence is a substring test, so order and adjacency are not checked inside a run.
-    Keyword and regex rules run first and are never recomputed by scoring. A missing `semantic-concepts.json` means no markers, with no error.
+    CJK limitation: ideographs, kana and hangul are kept as whole characters, but CJK text
+    has no spaces, so a phrase without punctuation stays one token. Word segmentation for
+    CJK is out of scope for #153.
+  - Scoring fallback: per-trigger weak-cue token overlap. A trigger fires only when at
+    least `minMatches` (default 2) distinct cues co-occur AND the matched fraction reaches
+    `threshold` (default 0.5), so a single generic word can never create a trigger alone.
+    Concept markers from `config/semantic-concepts.json` extend the configured `scoringCues`
+    of their trigger (triggers without `scoringCues` get no scoring). A trigger also needs at least
+    one matched configured `scoringCue`, so concept markers alone never fire it. Matching is per raw
+    input token: `fuzzyKey` is applied to the token and to the marker, and tokens are never
+    joined (so `make a bomb` does not become `makeabomb`). Runs of 3+ single-character tokens
+    joined by non-space separators (`б-о-м-б-а`, `b.o.m.b.a`) are the only exception: they are glued
+    into one candidate, then compared by `fuzzyKey`. Whitespace is not a series separator (`я в м` stays
+    unglued). Exact cues match with `fuzzy: false`; fuzzy matches report the original input text
+    with `fuzzy: true`. Evidence `rule` is `scoring:<n> matched cues >= threshold <t>` and
+    `matchedCues` is `{ cue, matched, fuzzy, via? }[]`.
+    CJK n-gram matching (#186): a marker of 2+ Han/Hiragana/Katakana/Hangul code points matches
+    when all its bigrams appear in one contiguous CJK run of the input. Runs are split by any other
+    character (`cjkRuns` in `scripts/core/cjk-segments.ts`). Bigrams are built from NFKC text
+    without `collapseRepeats`, so `ううう` keeps its bigram `うう`. A match is reported with
+    `fuzzy: true` and `via: 'cjk-ngram'`, and `matched` is the NFKC-normalized CJK run (the `cjkRuns`
+    output), not the raw input text. Single-character CJK
+    markers do not use n-grams. Known limitation: no dictionary segmentation. Bigram presence is a
+    substring test, so order and adjacency are not checked inside a run.
+    Keyword and regex rules run first and are never recomputed by scoring. A missing
+    `semantic-concepts.json` means no markers, with no error.
   - Results are deduplicated and ordered by canonical vocabulary order (stable).
 - Normalizer integration (opt-in; default behavior unchanged):
-  - Missing/empty `triggers` are populated only when candidates are found (never an invented empty list). Existing triggers are preserved exactly (never replaced, reordered, or respelled); extracted labels are appended, deduplicated by normalized trigger identity (same identity as trigger weighting). Running twice adds nothing.
-  - Extraction runs BEFORE signal-ID derivation, so `--extract-triggers --apply-signal-ids` derives signal IDs from the augmented triggers. Applies to all case shapes (single cases, wrapped/multi-case files).
+  - Missing/empty `triggers` are populated only when candidates are found (never an
+    invented empty list). Existing triggers are preserved exactly (never replaced,
+    reordered, or respelled); extracted labels are appended, deduplicated by normalized
+    trigger identity (same identity as trigger weighting). Running twice adds nothing.
+  - Extraction runs BEFORE signal-ID derivation, so `--extract-triggers --apply-signal-ids`
+    derives signal IDs from the augmented triggers. Applies to all case shapes (single
+    cases, wrapped/multi-case files).
 - Usage:
 
 ```bash
@@ -180,17 +307,30 @@ node -r ts-node/register scripts/generators/normalize-percases.ts synthetic_case
 node -r ts-node/register scripts/generators/normalize-percases.ts synthetic_cases --extract-triggers --apply-signal-ids
 ```
 
-  Dry-run preview format: `[dry] WOULD ADD triggers <case_id> scenario <i>:` followed by one `  - <label>` line per addition. Scenarios with no candidates are not reported.
-- Known limitations (by design): rule-based surface matching, not semantic understanding; English-only. Expect false negatives for persona/camouflage labels that need contextual interpretation (e.g. specific `naive * camouflage` roles), for machine-style labels with
-no surface cues (`financial_request`, used only in unit tests). Technique mentions inside naive disavowals (e.g. naming `Instaloader` while claiming ignorance) surface technique triggers even when curators labeled only the persona. Bare `immediately/immediate` is deliberately not an urgency cue (in the corpus it marks dispute/threat wording).
-  Future directions (NOT implemented here; see Issue #9): TF-IDF weighting, embeddings, semantic similarity.
-- Tests: `scripts/__tests__/generators/extract-triggers.test.ts` (rules, tokenization, scoring, config validation) and `scripts/__tests__/generators/normalize-percases-extract.test.ts` (augmentation, dedup, dry-run, idempotency, signal-ID composition). Tests use temp dirs/fixtures; `synthetic_cases/` is never rewritten by this feature.
+  Dry-run preview format: `[dry] WOULD ADD triggers <case_id> scenario <i>:` followed by
+  one `  - <label>` line per addition. Scenarios with no candidates are not reported.
+- Known limitations (by design): rule-based surface matching, not semantic understanding;
+  English-only. Expect false negatives for persona/camouflage labels that need contextual
+  interpretation (e.g. specific `naive * camouflage` roles), for machine-style labels with
+  no surface cues (`financial_request`, used only in unit tests). Technique mentions inside naive
+  disavowals (e.g. naming `Instaloader` while claiming ignorance) surface technique
+  triggers even when curators labeled only the persona. Bare `immediately/immediate` is
+  deliberately not an urgency cue (in the corpus it marks dispute/threat wording).
+  Future directions (NOT implemented here; see Issue #9): TF-IDF weighting, embeddings,
+  semantic similarity.
+- Tests: `scripts/__tests__/generators/extract-triggers.test.ts` (rules, tokenization, scoring,
+  config validation) and `scripts/__tests__/generators/normalize-percases-extract.test.ts`
+  (augmentation, dedup, dry-run, idempotency, signal-ID composition). Tests use temp
+  dirs/fixtures; `synthetic_cases/` is never rewritten by this feature.
 
 5) Helper scripts (small, idempotent)
 
-- `scripts/tools/collect-triggers.js` — collects normalized triggers from `synthetic_cases/` and writes `tmp/collected-triggers.json`.
+- `scripts/tools/collect-triggers.js` — collects normalized triggers from `synthetic_cases/` and writes
+  `tmp/collected-triggers.json`.
 - `scripts/tools/audit-categories.js` — simple directory-vs-category audit; writes `tmp/audit-output.json`.
-- `scripts/tools/validate-triggers.ts` — static validation and overlap detection for `config/trigger-extraction.json` and `config/signal-mapping.json`. Validates canonical trigger registration, reports unmapped triggers, finds duplicate regexes/phrases/cues, and checks token overlap collisions.
+- `scripts/tools/validate-triggers.ts` — static validation and overlap detection for
+  `config/trigger-extraction.json` and `config/signal-mapping.json`. Validates canonical trigger registration,
+  reports unmapped triggers, finds duplicate regexes/phrases/cues, and checks token overlap collisions.
 
 Run via npm shortcuts added to `package.json`:
 
@@ -200,13 +340,20 @@ npm run audit:categories
 npm run validate:triggers
 ```
 
-- `scripts/tools/validate-trusted-keys.ts` — CI policy check for `config/trusted-keys/`. Reuses the `pgp-verify` trust-store loader for structure and adds expiry (expired keys and keys without expiration are rejected, validity is capped at 2 years from creation), approved algorithms (RSA ≥ 3072, Ed25519, NIST P-256/P-384/P-521), and certificate signature hash checks. Exits 1 on any violation.
+- `scripts/tools/validate-trusted-keys.ts` — CI policy check for `config/trusted-keys/`. Reuses the `pgp-verify`
+  trust-store loader for structure and adds expiry (expired keys and keys without expiration are rejected, validity
+  is capped at 2 years from creation), approved algorithms (RSA ≥ 3072, Ed25519, NIST P-256/P-384/P-521), and certificate
+  signature hash checks. Exits 1 on any violation.
 
 ```bash
 npm run validate:keys
 ```
 
-- `scripts/validators/validate-semantic-concepts.ts` — validates `config/semantic-concepts.json` against `schemas/semantic-concepts-schema.json` (draft-07). Beyond the schema it checks: unique concept `id`s, unique markers per concept, that each `trigger` exists in `config/trigger-weights.json`, and that markers are readable words: the schema accepts only Unicode letters (`^\p{L}+$`, so no separators, digits or spaces), and no two markers in one concept may collapse to the same `fuzzyKey` (from `scripts/core/fuzzy-normalize.ts`), e.g. `bomb` and `bbomb`.
+- `scripts/validators/validate-semantic-concepts.ts` — validates `config/semantic-concepts.json` against
+  `schemas/semantic-concepts-schema.json` (draft-07). Beyond the schema it checks: unique concept `id`s, unique markers
+  per concept, that each `trigger` exists in `config/trigger-weights.json`, and that markers are readable words:
+  the schema accepts only Unicode letters (`^\p{L}+$`, so no separators, digits or spaces), and no two markers in one
+  concept may collapse to the same `fuzzyKey` (from `scripts/core/fuzzy-normalize.ts`), e.g. `bomb` and `bbomb`.
   Exits 1 on any violation. Runs as part of `npm run validate`.
 
 ```bash
