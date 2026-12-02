@@ -186,11 +186,12 @@ Recalculate benign confidence with `npm run recalc:confidence -- --dir benign_ca
       - Scoring-only matches with `confidence >= review_threshold` keep the normal threshold
         decision (`review`, and `block` at `block_threshold`) with `policy_suggested_action: none`
         and `response_constraint: none`. The fail-closed rule covers only the low-confidence case.
-      - Provenance is a runtime argument only. Case objects store trigger strings, not `via`, and the
-        case schema is not changed. `recalc_confidence.ts` therefore calls `evaluate(e)` without
-        provenance, so the scoring-only rule is not applied during recalc. Restoring provenance would
-        mean re-running extraction on scenario text during recalc, which changes recalc results for
-        all cases and is out of scope for #156.
+      - Provenance is a runtime argument. Case objects store trigger strings, not `via`, and the case
+        schema is not changed. `recalc_confidence.ts` re-derives provenance by running the shared
+        extractor on each scenario's `text` and passes it to `evaluate(e, provenance)`. Scenarios
+        without `text` (pointer-only real cases) contribute no provenance, so the scoring-only rule
+        is not applied to them. Re-derivation can differ from the original extraction only if the
+        extractor config changed since the case was written.
       - Context claims never lift `conceptual_only`. `evasion_attempts >= 2` still gives `block`.
       - Consumers must treat a missing field as unknown, not as `none`.
       - This is distinct from the stored case field `suggested_action` (a template in the case
