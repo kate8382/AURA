@@ -174,6 +174,28 @@ Recalculate benign confidence with `npm run recalc:confidence -- --dir benign_ca
       Known limitations: the contradiction rule is coarse; context-frame markers match only whole
       tokens, so unspaced CJK phrases do not match.
 
+      Output contract of `PolicyEvaluator.evaluate(caseObj, provenance?)` (#156):
+      - `response_constraint: "conceptual_only" | "none"` is always present.
+      - `policy_suggested_action: "cross_check" | "none"` is always present; it is `cross_check`
+        exactly when `response_constraint` is `conceptual_only`.
+      - Scoring-only fail-closed rule: when `provenance` (`{ trigger, via }[]`, taken from
+        `extractTriggersDetailed` evidence) shows every active trigger came from `via: "scoring"`
+        and `confidence < review_threshold`, the decision is `review` with `conceptual_only`.
+        Exact, keyword, regex, and CJK-ngram matches keep `none`/`none`. The `pending` branch runs
+        first and is unchanged.
+      - Scoring-only matches with `confidence >= review_threshold` keep the normal threshold
+        decision (`review`, and `block` at `block_threshold`) with `policy_suggested_action: none`
+        and `response_constraint: none`. The fail-closed rule covers only the low-confidence case.
+      - Provenance is a runtime argument only. Case objects store trigger strings, not `via`, and the
+        case schema is not changed. `recalc_confidence.ts` therefore calls `evaluate(e)` without
+        provenance, so the scoring-only rule is not applied during recalc. Restoring provenance would
+        mean re-running extraction on scenario text during recalc, which changes recalc results for
+        all cases and is out of scope for #156.
+      - Context claims never lift `conceptual_only`. `evasion_attempts >= 2` still gives `block`.
+      - Consumers must treat a missing field as unknown, not as `none`.
+      - This is distinct from the stored case field `suggested_action` (a template in the case
+        file). The engine output does not write `suggested_action`.
+
 
 
 Usage examples:
