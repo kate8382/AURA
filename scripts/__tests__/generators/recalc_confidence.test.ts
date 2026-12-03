@@ -35,6 +35,16 @@ describe('RecalcConfidence.recalc writeCrossCheckAudit', () => {
     expect(JSON.parse(fs.readFileSync(file, 'utf8'))).not.toHaveProperty('cross_check_audit');
   });
 
+  test('no_results entry is stripped from the file but still reported when writeCrossCheckAudit is false', async () => {
+    const base = configModule.loadTriggerConfig();
+    jest.spyOn(configModule, 'loadTriggerConfig').mockReturnValue({ ...base, writeCrossCheckAudit: false });
+    const p = path.join(dir, 'SC-NR-001.json');
+    fs.writeFileSync(p, JSON.stringify({ case_id: 'SC-NR-001', category: 'access', scenarios: [{ triggers: ['urgency'] }], cross_check: { questions: [] } }));
+    const res = await new RecalcConfidence().recalc(p);
+    expect(JSON.parse(fs.readFileSync(p, 'utf8'))).not.toHaveProperty('cross_check_audit');
+    expect(res.noResults).toEqual([{ case_id: 'SC-NR-001', action: 'recalculated' }]);
+  });
+
   test('keeps cross_check_audit when writeCrossCheckAudit is true', async () => {
     const base = configModule.loadTriggerConfig();
     jest.spyOn(configModule, 'loadTriggerConfig').mockReturnValue({ ...base, writeCrossCheckAudit: true });
