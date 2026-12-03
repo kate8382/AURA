@@ -209,13 +209,30 @@ describe('RecalcConfidence cross_check edge cases', () => {
   };
   const readJson = (p: string) => JSON.parse(fs.readFileSync(p, 'utf8'));
 
-  test('empty cross_check.questions skips the adapter and writes no audit entries', async () => {
+  test('empty cross_check.questions skips the adapter and records a no_results audit entry', async () => {
     const spy = jest.spyOn(CrossCheckAdapter, 'evaluateCrossChecks');
     const p = writeJson('C-E.json', { case_id: 'C-E', category: 'access', scenarios: [{ triggers: ['urgency'] }], cross_check: { questions: [] } });
     const res = await new RecalcConfidence().recalc(p);
     expect(spy).not.toHaveBeenCalled();
     expect(res.count).toBe(1);
-    expect(readJson(p)).not.toHaveProperty('cross_check_audit');
+    expect(readJson(p).cross_check_audit).toEqual([{ status: 'no_results', reason: expect.any(String), confidence_action: 'recalculated' }]);
+    expect(res.noResults).toEqual([{ case_id: 'C-E', action: 'recalculated' }]);
+  });
+
+  test('stale cross_check_audit is replaced by no_results when questions are removed', async () => {
+    const p = writeJson('C-S.json', { case_id: 'C-S', category: 'access', scenarios: [{ triggers: ['urgency'] }], cross_check: { questions: [] }, cross_check_audit: [{ id: 'old', ok: true }] });
+    await new RecalcConfidence().recalc(p);
+    const audit = readJson(p).cross_check_audit;
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({ status: 'no_results', confidence_action: 'recalculated' });
+  });
+
+  test('preserveExisting with no cross-check results records kept in audit and report', async () => {
+    const p = writeJson('C-K.json', { case_id: 'C-K', category: 'access', scenarios: [{ triggers: ['urgency'] }], confidence: 0.3, cross_check: { questions: [] } });
+    const res = await new RecalcConfidence().recalc(p, true, 0);
+    expect(readJson(p).confidence).toBe(0.3);
+    expect(readJson(p).cross_check_audit).toEqual([{ status: 'no_results', reason: expect.any(String), confidence_action: 'kept' }]);
+    expect(res.noResults).toEqual([{ case_id: 'C-K', action: 'kept' }]);
   });
 
   test('a case without cross_check is recalculated with no audit entries', async () => {
