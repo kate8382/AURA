@@ -18,10 +18,15 @@ type Entry = CaseObj & {
   confidence_raw?: number;
   decision?: Decision;
   decision_reasons?: string[];
-  cross_check_audit?: CrossCheckRunResult[];
+  cross_check_audit?: Array<CrossCheckRunResult | NoResultsAuditEntry>;
 };
 type SignalEntry = string[] | { triggers?: string[] };
 type Change = [string, Record<string, unknown>, Record<string, unknown>];
+// Case without cross-check results; `action` says whether its confidence was kept or recalculated.
+type NoResult = { case_id: string; action: 'kept' | 'recalculated' };
+// Audit entry written when a case has no cross-check results (see markNoResults in recalc()).
+type NoResultsAuditEntry = { status: 'no_results'; reason: string; confidence_action: 'kept' | 'recalculated' };
+const NO_RESULTS_REASON = 'no cross_check.questions for this case; confidence derived from triggers and signal_ids only';
 
 /**
  * RecalcConfidence
@@ -86,10 +91,11 @@ export class RecalcConfidence {
   }
 
   // Note: canonical ordering handled by shared utility `reorderCaseKeys`
-  async recalc(filePath: string, preserveExisting = false, minFloor = 0.0): Promise<{ count: number; changes: Change[] }> {
+  async recalc(filePath: string, preserveExisting = false, minFloor = 0.0): Promise<{ count: number; changes: Change[]; noResults: NoResult[] }> {
     const raw = await fs.readFile(filePath, 'utf8');
     const data: Record<string, unknown> = JSON.parse(raw);
     const changes: Change[] = [];
+    const noResults: NoResult[] = [];
     let count = 0;
 
     // Load config via helper (file + ENV)
@@ -129,9 +135,21 @@ export class RecalcConfidence {
       }
     };
 
+    // Explicit no-results handling: the case has no cross_check.questions, so there is no cross-check
+    // evidence. Writes a no_results entry to cross_check_audit (replacing stale audit) and reports it.
+    const hasCrossCheckBlock = (e: Entry) => e.cross_check !== undefined || e.cross_check_audit !== undefined;
+    const markNoResults = (e: Entry, action: 'kept' | 'recalculated') => {
+      e.cross_check_audit = [{ status: 'no_results', reason: NO_RESULTS_REASON, confidence_action: action }];
+      noResults.push({ case_id: e.case_id || '<no-id>', action });
+    };
+
     const updateCase = async (e: Entry) => {
       const old = e.confidence;
-      if (preserveExisting && (typeof old === 'number')) return null;
+      const hasNoQuestions = !(e.cross_check && Array.isArray(e.cross_check.questions) && e.cross_check.questions.length > 0);
+      if (preserveExisting && (typeof old === 'number')) {
+        if (hasNoQuestions && hasCrossCheckBlock(e)) markNoResults(e, 'kept');
+        return null;
+      }
       const signals: string[] = Array.isArray(e.signal_ids) ? (e.signal_ids as string[]).slice() : generateSignalIds(e.scenarios || []);
       // Build set of unique triggers from scenarios (defensive typing)
       const uniqueTriggers = new Set<string>();
@@ -202,6 +220,8 @@ export class RecalcConfidence {
         if (summary && typeof summary.total_weight === 'number') totalWeight += summary.total_weight;
         // Persisted to disk only when `writeCrossCheckAudit` is not disabled (see strip step below).
         (e as Entry).cross_check_audit = summary.auditEntries || [];
+      } else if (hasCrossCheckBlock(e)) {
+        markNoResults(e, 'recalculated');
       }
       if (unmappedSignalCount > 0) totalWeight += unmappedSignalCount * SIGNAL_ID_WEIGHT;
       // Apply category multiplier only to trigger-derived weight
@@ -268,7 +288,7 @@ export class RecalcConfidence {
         removeAuditEntries(data);
         await fs.writeFile(filePath, JSON.stringify(data, null, 2), 'utf8');
       }
-      return { count, changes };
+      return { count, changes, noResults };
     }
 
     const topKeys = Object.keys(data);
@@ -304,7 +324,7 @@ export class RecalcConfidence {
       removeAuditEntries(data);
       await fs.writeFile(filePath, JSON.stringify(data, null, 2), 'utf8');
     }
-    return { count, changes };
+    return { count, changes, noResults };
   }
 
   // parse command-line args and run recalc on a file or directory
@@ -342,6 +362,7 @@ export class RecalcConfidence {
 
     let totalCount = 0;
     const totalChanges: Change[] = [];
+    const totalNoResults: NoResult[] = [];
     const failedFiles: string[] = [];
 
     const processSingleFile = async (p: string) => {
@@ -358,7 +379,7 @@ export class RecalcConfidence {
       } catch (err) {
         logError('recalc failed', { file: p, error: err });
         failedFiles.push(p);
-        return { count: 0, changes: [] as Change[] };
+        return { count: 0, changes: [] as Change[], noResults: [] as NoResult[] };
       }
     };
 
@@ -369,21 +390,29 @@ export class RecalcConfidence {
           const full = path.join(dir, ent.name);
           if (ent.isDirectory()) await walk(full, self);
           else if (ent.isFile() && ent.name.endsWith('.json')) {
-            const { count, changes } = await processSingleFile(full);
+            const { count, changes, noResults } = await processSingleFile(full);
             totalCount += count;
             totalChanges.push(...changes);
+            totalNoResults.push(...noResults);
             if (changes.length) console.log(`Updated ${full}: ${changes.length} changes`);
           }
         }
       }
       await walk(filePath, this);
     } else if (stats.isFile()) {
-      const { count, changes } = await processSingleFile(filePath);
+      const { count, changes, noResults } = await processSingleFile(filePath);
       totalCount += count;
       totalChanges.push(...changes);
+      totalNoResults.push(...noResults);
     }
 
     console.log(`Total updated entries: ${totalCount}`);
+    const keptCount = totalNoResults.filter((r) => r.action === 'kept').length;
+    console.log(`No-results cross-check entries: ${totalNoResults.length} (kept: ${keptCount}, recalculated: ${totalNoResults.length - keptCount})`);
+    if (totalNoResults.length) {
+      console.log(`No-results reason: ${NO_RESULTS_REASON}`);
+      for (const r of totalNoResults.slice(0, 20)) console.log(`  ${r.case_id}: ${r.action}`);
+    }
     if (totalChanges.length) {
       console.log("Examples (case_id, old, new):");
       for (const it of totalChanges.slice(0, 20)) console.log(it);
