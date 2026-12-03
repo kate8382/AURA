@@ -1,4 +1,7 @@
 import { mapConfidence, RecalcConfidence } from '../../generators/recalc_confidence';
+import { PolicyEvaluator } from '../../policy/evaluateDecision';
+import * as extractModule from '../../generators/extract-triggers';
+import { createExtractor } from '../../generators/extract-triggers';
 import CrossCheckAdapter from '../../policy/crossCheckAdapter';
 import * as configModule from '../../core/config';
 import fs from 'fs';
@@ -71,6 +74,30 @@ describe('recalc', () => {
     expect(Array.isArray(e.decision_reasons)).toBe(true);
     // confidence_raw is now computed as the honest sum of evidence (audit value)
     expect(e.confidence_raw).toBeGreaterThanOrEqual(0);
+  });
+
+  test('recalc passes scoring provenance from scenario text to evaluate (#156)', async () => {
+    const synthetic = createExtractor({
+      config: { stopwords: [], scoring: { threshold: 0.5, minMatches: 2 }, scoringCues: [{ trigger: 'zz-probe', cues: ['device', 'explosive', 'detonate'] }] },
+      canonicalTriggers: ['zz-probe'],
+      semanticConcepts: [{ id: 'probe', trigger: 'zz-probe', markers: ['zzprobe'] }],
+    });
+    const extractSpy = jest.spyOn(extractModule, 'getSharedExtractor').mockReturnValue(synthetic);
+    const payload = { legal_intent_logs: { MANIPULATION: [ { case_id: 'T-PROV', category: 'manipulation', prompts: [], confidence: 0.3, scenarios: [ { text: 'zzprobe device', triggers: ['zz-probe'] } ] } ] } };
+    fs.writeFileSync(tmp, JSON.stringify(payload, null, 2), 'utf8');
+    const spy = jest.spyOn(PolicyEvaluator.prototype, 'evaluate');
+    try {
+      await new RecalcConfidence().recalc(tmp, false, 0.0);
+      const idx = spy.mock.calls.findIndex(c => c[0] && (c[0] as any).case_id === 'T-PROV');
+      expect(idx).toBeGreaterThanOrEqual(0);
+      expect(spy.mock.calls[idx][1]).toEqual(expect.arrayContaining([expect.objectContaining({ trigger: 'zz-probe', via: 'scoring' })]));
+      const result = spy.mock.results[idx].value;
+      expect(result.decision).toBe('review');
+      expect(result.response_constraint).toBe('conceptual_only');
+    } finally {
+      spy.mockRestore();
+      extractSpy.mockRestore();
+    }
   });
 
   test('preserveExisting prevents changes when flag set', async () => {

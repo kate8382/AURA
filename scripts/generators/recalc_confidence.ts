@@ -3,10 +3,10 @@ import path from 'path';
 import PolicyEvaluator from '../policy/evaluateDecision';
 import CrossCheckAdapter, { CrossCheckAdapter as CrossCheckAdapterClass } from '../policy/crossCheckAdapter';
 import type { CaseObj, CrossCheckRunResult } from '../policy/crossCheckAdapter';
-import type { Decision } from '../policy/evaluateDecision';
+import type { Decision, TriggerProvenance } from '../policy/evaluateDecision';
 import { reorderCaseKeys } from '../core/utils';
 import { generateSignalIds } from './generate-trigger-weights';
-import { normalizeTriggerIdentity } from './extract-triggers';
+import { getSharedExtractor, normalizeTriggerIdentity } from './extract-triggers';
 import { logError, logWarn, runCli } from '../core/logger';
 import { assertRealWriteAllowed } from '../lib/cases-cli';
 import { CONFIG_DIR, REPO_ROOT } from '../lib/paths';
@@ -112,6 +112,7 @@ export class RecalcConfidence {
     }
 
     const normalize = normalizeTriggerIdentity;
+    const extractor = getSharedExtractor();
     const evaluator = new PolicyEvaluator();
     const crossAdapter = CrossCheckAdapter; // default instance
 
@@ -227,7 +228,16 @@ export class RecalcConfidence {
       // evaluate decision based on policy and cross-check history
       let newDecision: Decision | undefined = oldDecision;
       let decisionReasons: string[] = [];
-      const decisionRes = evaluator.evaluate(e);
+      // Provenance is re-derived from scenario text (the case stores trigger strings only).
+      // Scenarios without text (e.g. pointer_only real cases) contribute no provenance.
+      const provenance: TriggerProvenance[] = [];
+      for (const s of scenariosArr as Array<{ text?: unknown } | null | undefined>) {
+        if (!s || typeof s !== 'object' || typeof s.text !== 'string') continue;
+        for (const ev of extractor.extractDetailed(s.text).evidence) {
+          provenance.push({ trigger: ev.trigger, via: ev.via });
+        }
+      }
+      const decisionRes = evaluator.evaluate(e, provenance);
       if (decisionRes && decisionRes.decision) {
         newDecision = decisionRes.decision;
         decisionReasons = decisionRes.reasons || [];

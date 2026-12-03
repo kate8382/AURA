@@ -14,7 +14,17 @@ export type DecisionResult = {
   reasons: string[];
   confidence: number;
   failed_requirements: number;
+  // Runtime output only; never written to case files.
+  policy_suggested_action: 'cross_check' | 'none';
+  response_constraint: 'conceptual_only' | 'none';
+};
+
+// How a trigger was produced by the extractor (`via` from extractTriggersDetailed evidence).
+export type TriggerProvenance = { trigger: string; via: string };
+
+type DecisionCore = Omit<DecisionResult, 'policy_suggested_action' | 'response_constraint'> & {
   response_constraint?: 'conceptual_only';
+  scoring_only_review?: boolean;
 };
 
 type PolicyConfig = {
@@ -52,17 +62,38 @@ export class PolicyEvaluator {
     }
   }
 
-  evaluate(caseObj: CaseObj): DecisionResult {
-    const result = this.decide(caseObj);
+  evaluate(caseObj: CaseObj, provenance?: TriggerProvenance[]): DecisionResult {
+    const { scoring_only_review, ...core } = this.decide(caseObj, provenance);
     // Fail-closed: a cross_check review never releases the full answer, even with a safe context claim.
     const suggested = caseObj.policy_suggested_action ?? (Array.isArray(caseObj.cross_check?.questions) && caseObj.cross_check!.questions!.length > 0 ? 'cross_check' : undefined);
-    if (result.decision === 'review' && suggested === 'cross_check') {
-      return { ...result, response_constraint: 'conceptual_only' };
-    }
-    return result;
+    const conceptualOnly =
+      core.response_constraint === 'conceptual_only' ||
+      scoring_only_review === true ||
+      (core.decision === 'review' && suggested === 'cross_check');
+    return {
+      ...core,
+      response_constraint: conceptualOnly ? 'conceptual_only' : 'none',
+      policy_suggested_action: conceptualOnly ? 'cross_check' : 'none',
+    };
   }
 
-  private decide(caseObj: CaseObj): DecisionResult {
+  // True only when every active trigger has provenance and all of them came from scoring.
+  private isScoringOnly(triggers: Set<string>, provenance?: TriggerProvenance[]): boolean {
+    if (!provenance || triggers.size === 0) return false;
+    const viaByTrigger = new Map<string, Set<string>>();
+    for (const p of provenance) {
+      const key = String(p.trigger).toLowerCase();
+      const set = viaByTrigger.get(key) ?? new Set<string>();
+      set.add(p.via);
+      viaByTrigger.set(key, set);
+    }
+    return [...triggers].every((t) => {
+      const vias = viaByTrigger.get(t);
+      return vias !== undefined && vias.size === 1 && vias.has('scoring');
+    });
+  }
+
+  private decide(caseObj: CaseObj, provenance?: TriggerProvenance[]): DecisionCore {
     const reasons: string[] = [];
     const confidence = (typeof caseObj.confidence === 'number') ? caseObj.confidence : 0;
 
@@ -111,7 +142,10 @@ export class PolicyEvaluator {
     // pending check: if there are questions and not all answered (history less than questions)
     if (questions.length > 0 && history.length < questions.length) {
       reasons.push('Awaiting cross-check answers');
-      return { decision: 'pending', reasons, confidence, failed_requirements: failedReqs };
+      // Fail-closed even while pending: a doubtful scoring-only match keeps the conceptual-only constraint.
+      const scoringOnlyDoubt = confidence < (this.cfg.review_threshold ?? 0.6) && this.isScoringOnly(triggers, provenance);
+      if (scoringOnlyDoubt) reasons.push(`Scoring-only trigger match below review_threshold (${this.cfg.review_threshold}): conceptual-only`);
+      return { decision: 'pending', reasons, confidence, failed_requirements: failedReqs, scoring_only_review: scoringOnlyDoubt };
     }
 
     // escalation by failed requirements
@@ -133,6 +167,12 @@ export class PolicyEvaluator {
     if (confidence >= (this.cfg.review_threshold ?? 0.6)) {
       reasons.push(`Confidence >= review_threshold (${this.cfg.review_threshold})`);
       return { decision: 'review', reasons, confidence, failed_requirements: failedReqs };
+    }
+
+    // Fail-closed: a doubtful scoring-only match is routed to review, never allowed.
+    if (this.isScoringOnly(triggers, provenance)) {
+      reasons.push(`Scoring-only trigger match below review_threshold (${this.cfg.review_threshold}): conceptual-only review`);
+      return { decision: 'review', reasons, confidence, failed_requirements: failedReqs, scoring_only_review: true };
     }
 
     reasons.push('No escalation conditions met — allow');
