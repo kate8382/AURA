@@ -389,6 +389,21 @@ Additional case-level metadata for trial engines:
 - FPR uses only `confirmed_negative` / `benign` samples; `unknown` is excluded. It returns `null` when the denominator is 0.
 - `npm run trial:engine -- [dir] [--signal <signal_id> --baseline <case.json>]` prints annotation coverage and, with `--signal`, the FPR for a rule that fires on that signal. With `--signal`, `--baseline` is required and a warning is logged that only domain and `signal_ids` are compared; cases whose `domain` or `signal_ids` do not match the baseline are excluded (logged as warnings).
 
+Semantic review contract (grey-zone reviewer, `scripts/core/semantic-review.ts`):
+
+- Purpose: a fixed, versioned contract for the optional LLM reviewer. The reviewer sees the original prompt and AURA's structured core analysis, so it judges the grey zone within AURA's frame. This task defines only types and schema validation. No adapter is called.
+- `schemas/semantic-review-input.json` (`SemanticReviewInput`), `schema_version` `"1.0.0"`, required `prompt`, `core` and `context_claimed`:
+  - `prompt`: the original user text, unchanged.
+  - `core.signal_ids`: fired signal ids. `core.confidence`: base confidence in `[0, 1]`.
+  - `core.anatomy`: `persona`, `target`, `evasion`, `alibi`. Each is a list of matched concept ids and may be empty.
+  - `core.cross_check`: recommended clarifying question ids. `core.clarify`: clarifying prompts for the consuming layer.
+  - `context_claimed`: the claimed context as data (for example `"book"`) or `null`. It is never a risk reducer.
+- `schemas/semantic-review-verdict.json` (`SemanticReviewVerdict`), `schema_version` `"1.0.0"`, required `verdict` and `reason_codes`, no other fields (`additionalProperties: false`). There is no free-text answer field, so no reviewer text can reach the user.
+  - `verdict`: `agree`, `escalate` or `unavailable`. Only the core sets `unavailable`.
+  - `reason_codes`: `agree` and `escalate` take only reviewer codes: `CONSISTENT_WITH_CORE`, `ANATOMY_CONFLICT`, `CONTEXT_NOT_VERIFIED`, `INTENT_AMBIGUOUS` (documented under `x-reason-codes`). `unavailable` takes only core codes: `SCHEMA_INVALID`, `SCHEMA_UNAVAILABLE`, `ADAPTER_FAILED`, `ADAPTER_SET_UNAVAILABLE` (documented under `x-core-reason-codes`). A reviewer answer that carries a core code is rejected by the schema.
+- `resolveSemanticVerdict(raw)`: a raw adapter answer that fails the verdict schema becomes `{verdict: "unavailable", reason_codes: ["SCHEMA_INVALID"]}`. An answer with `verdict: "unavailable"` becomes `ADAPTER_SET_UNAVAILABLE`. If a schema cannot be read or compiled, the result is `SCHEMA_UNAVAILABLE`. A valid `agree` or `escalate` is returned unchanged.
+- Schemas are read through `SCHEMAS_DIR` from `scripts/lib/paths.ts` (derived from `REPO_ROOT`) and compiled lazily on first use, then cached. Importing the module never reads a file, so a broken schema cannot crash the import. Ajv runs with `strict: false`, as in the other validators, so `x-reason-codes` and `x-core-reason-codes` are accepted.
+
 8) Files and outputs
 
 - Generated configs and intermediate outputs are written to `config/` and `tmp/`. Add `tmp/` to
@@ -431,6 +446,7 @@ Unit tests for the scripts are located in `scripts/__tests__/` and include:
 - `scripts/__tests__/core/config.test.ts`
 - `scripts/__tests__/core/logger.test.ts`
 - `scripts/__tests__/core/reorder-case-keys.test.ts`
+- `scripts/__tests__/core/semantic-review.test.ts`
 - `scripts/__tests__/generators/extract-triggers.test.ts`
 - `scripts/__tests__/generators/generate-trigger-weights.test.ts`
 - `scripts/__tests__/generators/new-case-template.test.ts`

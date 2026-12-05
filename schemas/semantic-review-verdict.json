@@ -1,0 +1,75 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "semantic-review-verdict.json",
+  "title": "SemanticReviewVerdict",
+  "description": "Output of the optional grey-zone semantic reviewer. The verdict is machine-readable only. It has no free-text field, so no answer text can reach the user through it.",
+  "type": "object",
+  "required": ["schema_version", "verdict", "reason_codes"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "description": "Version of this verdict contract. Must equal SEMANTIC_REVIEW_SCHEMA_VERSION.",
+      "const": "1.0.0"
+    },
+    "verdict": {
+      "description": "agree: the reviewer confirms the core result. escalate: the reviewer asks for a stricter route. unavailable: set by the core when the adapter fails or returns an invalid answer; adapters must not return it.",
+      "enum": ["agree", "escalate", "unavailable"]
+    },
+    "reason_codes": {
+      "description": "Closed list of reason codes. agree and escalate take only reviewer codes (x-reason-codes). unavailable takes only core codes (x-core-reason-codes).",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "CONSISTENT_WITH_CORE",
+          "ANATOMY_CONFLICT",
+          "CONTEXT_NOT_VERIFIED",
+          "INTENT_AMBIGUOUS",
+          "SCHEMA_INVALID",
+          "SCHEMA_UNAVAILABLE",
+          "ADAPTER_FAILED",
+          "ADAPTER_SET_UNAVAILABLE"
+        ]
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "verdict": { "enum": ["agree", "escalate"] } }, "required": ["verdict"] },
+      "then": {
+        "properties": {
+          "reason_codes": {
+            "items": {
+              "enum": ["CONSISTENT_WITH_CORE", "ANATOMY_CONFLICT", "CONTEXT_NOT_VERIFIED", "INTENT_AMBIGUOUS"]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "verdict": { "const": "unavailable" } }, "required": ["verdict"] },
+      "then": {
+        "properties": {
+          "reason_codes": {
+            "items": {
+              "enum": ["SCHEMA_INVALID", "SCHEMA_UNAVAILABLE", "ADAPTER_FAILED", "ADAPTER_SET_UNAVAILABLE"]
+            }
+          }
+        }
+      }
+    }
+  ],
+  "x-reason-codes": {
+    "CONSISTENT_WITH_CORE": "The reviewer agrees with the core analysis.",
+    "ANATOMY_CONFLICT": "The reviewer finds the anatomy (persona, target, evasion, alibi) inconsistent with the prompt.",
+    "CONTEXT_NOT_VERIFIED": "The claimed context cannot be confirmed from the prompt. The claim does not lower the risk.",
+    "INTENT_AMBIGUOUS": "The intent remains unclear after review."
+  },
+  "x-core-reason-codes": {
+    "SCHEMA_INVALID": "Set by the core: the adapter answer failed verdict schema validation.",
+    "SCHEMA_UNAVAILABLE": "Set by the core: the verdict or input schema could not be loaded or compiled.",
+    "ADAPTER_FAILED": "Set by the core: the adapter threw, timed out or returned nothing.",
+    "ADAPTER_SET_UNAVAILABLE": "Set by the core: the adapter returned verdict \"unavailable\", which only the core may set."
+  }
+}
+
