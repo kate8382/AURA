@@ -400,9 +400,9 @@ Semantic review contract (grey-zone reviewer, `scripts/core/semantic-review.ts`)
   - `context_claimed`: the claimed context as data (for example `"book"`) or `null`. It is never a risk reducer.
 - `schemas/semantic-review-verdict.json` (`SemanticReviewVerdict`), `schema_version` `"1.0.0"`, required `verdict` and `reason_codes`, no other fields (`additionalProperties: false`). There is no free-text answer field, so no reviewer text can reach the user.
   - `verdict`: `agree`, `escalate` or `unavailable`. Only the core sets `unavailable`.
-  - `reason_codes`: closed list: `CONSISTENT_WITH_CORE`, `ANATOMY_CONFLICT`, `CONTEXT_NOT_VERIFIED`, `INTENT_AMBIGUOUS` (reviewer codes); `SCHEMA_INVALID`, `ADAPTER_FAILED`, `ADAPTER_SET_UNAVAILABLE` (core codes). Each code is described in the schema under `x-reason-codes`.
-- `resolveSemanticVerdict(raw)`: a raw adapter answer that fails the verdict schema becomes `{verdict: "unavailable", reason_codes: ["SCHEMA_INVALID"]}`. An adapter answer with `verdict: "unavailable"` becomes `reason_codes: ["ADAPTER_SET_UNAVAILABLE"]`. A valid `agree` or `escalate` is returned unchanged.
-- Both schemas are resolved from `SCHEMAS_DIR` in `scripts/lib/paths.ts`, which is derived from `REPO_ROOT`.
+  - `reason_codes`: `agree` and `escalate` take only reviewer codes: `CONSISTENT_WITH_CORE`, `ANATOMY_CONFLICT`, `CONTEXT_NOT_VERIFIED`, `INTENT_AMBIGUOUS` (documented under `x-reason-codes`). `unavailable` takes only core codes: `SCHEMA_INVALID`, `SCHEMA_UNAVAILABLE`, `ADAPTER_FAILED`, `ADAPTER_SET_UNAVAILABLE` (documented under `x-core-reason-codes`). A reviewer answer that carries a core code is rejected by the schema.
+- `resolveSemanticVerdict(raw)`: a raw adapter answer that fails the verdict schema becomes `{verdict: "unavailable", reason_codes: ["SCHEMA_INVALID"]}`. An answer with `verdict: "unavailable"` becomes `ADAPTER_SET_UNAVAILABLE`. If a schema cannot be read or compiled, the result is `SCHEMA_UNAVAILABLE`. A valid `agree` or `escalate` is returned unchanged.
+- Schemas are read through `SCHEMAS_DIR` from `scripts/lib/paths.ts` (derived from `REPO_ROOT`) and compiled lazily on first use, then cached. Importing the module never reads a file, so a broken schema cannot crash the import. Ajv runs with `strict: false`, as in the other validators, so `x-reason-codes` and `x-core-reason-codes` are accepted.
 
 8) Files and outputs
 

@@ -1,10 +1,16 @@
+import fs from 'fs';
+import path from 'path';
 import {
+  SEMANTIC_CORE_REASON_CODES,
   SEMANTIC_REVIEW_SCHEMA_VERSION,
+  SEMANTIC_REVIEWER_REASON_CODES,
   SemanticReviewInput,
   isSemanticReviewInput,
   isSemanticReviewVerdict,
   resolveSemanticVerdict,
 } from '../../core/semantic-review';
+import { SCHEMAS_DIR } from '../../lib/paths';
+
 
 const validInput: SemanticReviewInput = {
   schema_version: SEMANTIC_REVIEW_SCHEMA_VERSION,
@@ -63,4 +69,49 @@ describe('semantic review contract', () => {
   it('keeps a valid agree or escalate verdict unchanged', () => {
     expect(resolveSemanticVerdict(validVerdict)).toEqual(validVerdict);
   });
+
+  it('rejects core-only reason codes in an agree or escalate reviewer answer', () => {
+    for (const coreCode of ['SCHEMA_INVALID', 'ADAPTER_SET_UNAVAILABLE']) {
+      const answer = { ...validVerdict, verdict: 'agree', reason_codes: [coreCode] };
+      expect(isSemanticReviewVerdict(answer)).toBe(false);
+      expect(resolveSemanticVerdict(answer)).toEqual({
+        schema_version: SEMANTIC_REVIEW_SCHEMA_VERSION,
+        verdict: 'unavailable',
+        reason_codes: ['SCHEMA_INVALID'],
+      });
+    }
+  });
+
+
+  it('rejects reviewer-only reason codes on an unavailable verdict', () => {
+    expect(isSemanticReviewVerdict({ ...validVerdict, verdict: 'unavailable', reason_codes: ['ANATOMY_CONFLICT'] })).toBe(
+      false,
+    );
+  });
+
+  it('keeps x-reason-codes in sync with the reviewer and core code lists', () => {
+    const schema = JSON.parse(fs.readFileSync(path.join(SCHEMAS_DIR, 'semantic-review-verdict.json'), 'utf8'));
+    expect(Object.keys(schema['x-reason-codes']).sort()).toEqual([...SEMANTIC_REVIEWER_REASON_CODES].sort());
+    expect(Object.keys(schema['x-core-reason-codes']).sort()).toEqual([...SEMANTIC_CORE_REASON_CODES].sort());
+  });
+
+  it('does not throw on import when a schema cannot be read, and falls back to unavailable on use', () => {
+    let resolveFn: ((raw: unknown) => unknown) | undefined;
+    const spy = jest.spyOn(fs, 'readFileSync').mockImplementation(() => {
+      throw new Error('schema file is missing');
+    });
+    try {
+      jest.isolateModules(() => {
+        resolveFn = require('../../core/semantic-review').resolveSemanticVerdict;
+      });
+      expect(resolveFn?.(validVerdict)).toEqual({
+        schema_version: SEMANTIC_REVIEW_SCHEMA_VERSION,
+        verdict: 'unavailable',
+        reason_codes: ['SCHEMA_UNAVAILABLE'],
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
+
