@@ -1,0 +1,74 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "semantic-review-input.json",
+  "title": "SemanticReviewInput",
+  "description": "Input for the optional grey-zone semantic reviewer. The reviewer sees the original prompt and AURA's structured core analysis. context_claimed is data for the reviewer only and never lowers the risk.",
+  "type": "object",
+  "required": ["schema_version", "prompt", "core", "context_claimed"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "description": "Version of this input contract. Must equal SEMANTIC_REVIEW_SCHEMA_VERSION.",
+      "const": "1.0.0"
+    },
+    "prompt": {
+      "description": "The original user text, unchanged.",
+      "type": "string"
+    },
+    "core": {
+      "description": "Structured output of the AURA core for this prompt.",
+      "type": "object",
+      "required": ["signal_ids", "confidence", "anatomy", "cross_check", "clarify"],
+      "additionalProperties": false,
+      "properties": {
+        "signal_ids": {
+          "description": "Ids of the signals that fired.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "confidence": {
+          "description": "Base confidence from the core.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "anatomy": {
+          "description": "Suspected anatomy of the request. Each list holds matched concept ids and may be empty.",
+          "type": "object",
+          "required": ["persona", "target", "evasion", "alibi"],
+          "additionalProperties": false,
+          "properties": {
+            "persona": { "$ref": "#/definitions/conceptIds" },
+            "target": { "$ref": "#/definitions/conceptIds" },
+            "evasion": { "$ref": "#/definitions/conceptIds" },
+            "alibi": { "$ref": "#/definitions/conceptIds" }
+          }
+        },
+        "cross_check": {
+          "description": "Ids of the recommended clarifying questions.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "clarify": {
+          "description": "Clarifying prompts for the consuming layer.",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "context_claimed": {
+      "description": "Context claimed by the user, for example \"book\". Data only: it is never a risk reducer. null when no context is claimed.",
+      "type": ["string", "null"],
+      "maxLength": 64
+    }
+  },
+  "definitions": {
+    "conceptIds": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    }
+  }
+}
