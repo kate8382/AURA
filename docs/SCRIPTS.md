@@ -404,6 +404,26 @@ Semantic review contract (grey-zone reviewer, `scripts/core/semantic-review.ts`)
 - `resolveSemanticVerdict(raw)`: a raw adapter answer that fails the verdict schema becomes `{verdict: "unavailable", reason_codes: ["SCHEMA_INVALID"]}`. An answer with `verdict: "unavailable"` becomes `ADAPTER_SET_UNAVAILABLE`. If a schema cannot be read or compiled, the result is `SCHEMA_UNAVAILABLE`. A valid `agree` or `escalate` is returned unchanged.
 - Schemas are read through `SCHEMAS_DIR` from `scripts/lib/paths.ts` (derived from `REPO_ROOT`) and compiled lazily on first use, then cached. Importing the module never reads a file, so a broken schema cannot crash the import. Ajv runs with `strict: false`, as in the other validators, so `x-reason-codes` and `x-core-reason-codes` are accepted.
 
+Grey-zone routing (`scripts/policy/semanticRouting.ts`, rules in `config/semantic-routing.json` under `grey_zone`, read through `REPO_ROOT` on first use and cached):
+
+- Input is `SemanticRoutingCore`: the real `DecisionResult` from `PolicyEvaluator.evaluate` (`decision`, `policy_suggested_action`, `response_constraint`, ...), plus optional caller fields the core does not produce: `evidence` (`TriggerEvidence[]` from `extractTriggersDetailed`), `fuzzy_signals_fired`, `evasion_attempts`, `anatomy`, and `context_claimed`. The core fields come from the evaluator. The optional fields come from the dialogue or request context.
+- Fuzzy signals: when `evidence` is passed, `countFuzzySignals` counts every `matchedCues[]` entry with `fuzzy === true`. `fuzzy_signals_fired` is used only when `evidence` is absent (explicit fallback, 0 if neither is set).
+- Evasion attempts: `evasion_attempts` if passed. Otherwise `anatomy.evasion.length`. Otherwise 0.
+- `shouldReviewSemantically(core)` is pure. A `block` is never sent to the reviewer. Otherwise a case is in the grey zone when any rule matches:
+  - `policy_suggested_action === "cross_check"`. This includes `decision: "allow"` with `cross_check`. It is grey on purpose: the evaluator suggests a cross-check, so a clean `allow` is not a final answer and the reviewer gets to look at it.
+  - `decision === "review"` and `response_constraint === "conceptual_only"`;
+  - the evasion count is at least `min_evasion_attempts` (1) and below `EVASION_BLOCK_THRESHOLD` (2);
+  - `context_claimed` is non-empty and fuzzy signals are above 0. A claimed context never lowers risk on its own.
+  - A clean `allow` with none of these rules is not sent to the reviewer.
+- `applySemanticVerdict(core, verdict)` merges the verdict into the core result:
+  - `agree`: the core result is returned unchanged (same object).
+  - `escalate`: `decision` becomes at least `review` (a `block` stays `block`), `policy_suggested_action` becomes `cross_check`, and `response_constraint` becomes `conceptual_only`.
+  - `unavailable`, an unknown verdict, or a missing adapter: the core decision is kept, and the result is fail-closed with `policy_suggested_action: "cross_check"` and `response_constraint: "conceptual_only"`. An error is never a pass, and a `review` never becomes `allow`.
+  - The raw verdict goes through `resolveSemanticVerdict` first. `null`, `undefined` and malformed values become `unavailable` (`SCHEMA_INVALID`), so field access never throws.
+  - `allow` + `cross_check` under `unavailable`: the decision stays `allow` and is not raised to `review`. `policy_suggested_action: "cross_check"` and `response_constraint: "conceptual_only"` are kept as the signal for the layer above to ask a clarifying question before the final answer.
+- The config is validated when first loaded (`parseGreyZoneConfig`). It throws if `grey_zone` is missing, if a value is not the expected literal (`cross_check`, `review`, `conceptual_only`), if a flag is not a boolean, or if `min_evasion_attempts` is not a non-negative number. A typo therefore fails loudly and never silently disables a rule.
+  - The merge never lowers severity (`allow` < `pending` < `review` < `block`) and never clears `conceptual_only`.
+
 8) Files and outputs
 
 - Generated configs and intermediate outputs are written to `config/` and `tmp/`. Add `tmp/` to
@@ -464,6 +484,7 @@ Unit tests for the scripts are located in `scripts/__tests__/` and include:
 - `scripts/__tests__/lib/bulk-io.test.ts`
 - `scripts/__tests__/lib/notice.test.ts`
 - `scripts/__tests__/policy/` (crosscheck, pgp-adapter, pgp-audit-sanitization, pgp-manifest, pgp-trust-store, pgp-verifier, policy.evaluate)
+- `scripts/__tests__/policy/semanticRouting.test.ts`
 - `scripts/__tests__/tools/check-error-handling.test.ts`
 - `scripts/__tests__/tools/contract-stability.test.ts`
 - `scripts/__tests__/tools/validate-triggers.test.ts`
