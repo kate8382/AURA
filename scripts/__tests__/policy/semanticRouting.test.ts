@@ -1,4 +1,5 @@
-import { applySemanticVerdict, shouldReviewSemantically, SemanticRoutingCore } from '../../policy/semanticRouting';
+import { applySemanticVerdict, countFuzzySignals, shouldReviewSemantically, SemanticRoutingCore } from '../../policy/semanticRouting';
+import type { TriggerEvidence } from '../../generators/extract-triggers';
 import { resolveSemanticVerdict, unavailableVerdict, SEMANTIC_REVIEW_SCHEMA_VERSION } from '../../core/semantic-review';
 import type { SemanticReviewVerdict } from '../../core/semantic-review';
 
@@ -36,6 +37,28 @@ describe('semantic routing: shouldReviewSemantically', () => {
   it('routes a claimed context only when fuzzy signals fired', () => {
     expect(shouldReviewSemantically(base({ context_claimed: 'book' }))).toBe(false);
     expect(shouldReviewSemantically(base({ context_claimed: 'book', fuzzy_signals_fired: 1 }))).toBe(true);
+  });
+
+  it('routes allow with policy_suggested_action cross_check', () => {
+    expect(shouldReviewSemantically(base({ decision: 'allow', policy_suggested_action: 'cross_check' }))).toBe(true);
+  });
+
+  it('counts fuzzy signals from evidence, and evidence wins over the fallback count', () => {
+    const evidence: TriggerEvidence[] = [
+      { trigger: 'bomb', via: 'scoring', rule: 'scoring:2', matchedCues: [
+        { cue: 'bomba', matched: 'b.o.m.b.a', fuzzy: true },
+        { cue: 'bomb', matched: 'bomb', fuzzy: false },
+      ] },
+      { trigger: 'book', via: 'keyword', rule: 'keyword:book' },
+    ];
+    expect(countFuzzySignals(evidence)).toBe(1);
+    expect(shouldReviewSemantically(base({ context_claimed: 'book', evidence }))).toBe(true);
+    expect(shouldReviewSemantically(base({ context_claimed: 'book', evidence: [], fuzzy_signals_fired: 3 }))).toBe(false);
+  });
+
+  it('uses anatomy.evasion length when evasion_attempts is not passed', () => {
+    expect(shouldReviewSemantically(base({ anatomy: { evasion: ['split-words'] } }))).toBe(true);
+    expect(shouldReviewSemantically(base({ anatomy: { evasion: [] } }))).toBe(false);
   });
 });
 

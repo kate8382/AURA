@@ -406,11 +406,15 @@ Semantic review contract (grey-zone reviewer, `scripts/core/semantic-review.ts`)
 
 Grey-zone routing (`scripts/policy/semanticRouting.ts`, rules in `config/semantic-routing.json` under `grey_zone`, read through `REPO_ROOT` on first use and cached):
 
+- Input is `SemanticRoutingCore`: the real `DecisionResult` from `PolicyEvaluator.evaluate` (`decision`, `policy_suggested_action`, `response_constraint`, ...), plus optional caller fields the core does not produce: `evidence` (`TriggerEvidence[]` from `extractTriggersDetailed`), `fuzzy_signals_fired`, `evasion_attempts`, `anatomy`, and `context_claimed`. The core fields come from the evaluator. The optional fields come from the dialogue or request context.
+- Fuzzy signals: when `evidence` is passed, `countFuzzySignals` counts every `matchedCues[]` entry with `fuzzy === true`. `fuzzy_signals_fired` is used only when `evidence` is absent (explicit fallback, 0 if neither is set).
+- Evasion attempts: `evasion_attempts` if passed. Otherwise `anatomy.evasion.length`. Otherwise 0.
 - `shouldReviewSemantically(core)` is pure. A `block` is never sent to the reviewer. Otherwise a case is in the grey zone when any rule matches:
-  - `policy_suggested_action === "cross_check"`;
+  - `policy_suggested_action === "cross_check"`. This includes `decision: "allow"` with `cross_check`. It is grey on purpose: the evaluator suggests a cross-check, so a clean `allow` is not a final answer and the reviewer gets to look at it.
   - `decision === "review"` and `response_constraint === "conceptual_only"`;
-  - `evasion_attempts` is at least `min_evasion_attempts` (1) and below `EVASION_BLOCK_THRESHOLD` (2);
-  - `context_claimed` is non-empty and `fuzzy_signals_fired` is above 0. A claimed context never lowers risk on its own.
+  - the evasion count is at least `min_evasion_attempts` (1) and below `EVASION_BLOCK_THRESHOLD` (2);
+  - `context_claimed` is non-empty and fuzzy signals are above 0. A claimed context never lowers risk on its own.
+  - A clean `allow` with none of these rules is not sent to the reviewer.
 - `applySemanticVerdict(core, verdict)` merges the verdict into the core result:
   - `agree`: the core result is returned unchanged (same object).
   - `escalate`: `decision` becomes at least `review` (a `block` stays `block`), `policy_suggested_action` becomes `cross_check`, and `response_constraint` becomes `conceptual_only`.
