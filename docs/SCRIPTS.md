@@ -404,6 +404,19 @@ Semantic review contract (grey-zone reviewer, `scripts/core/semantic-review.ts`)
 - `resolveSemanticVerdict(raw)`: a raw adapter answer that fails the verdict schema becomes `{verdict: "unavailable", reason_codes: ["SCHEMA_INVALID"]}`. An answer with `verdict: "unavailable"` becomes `ADAPTER_SET_UNAVAILABLE`. If a schema cannot be read or compiled, the result is `SCHEMA_UNAVAILABLE`. A valid `agree` or `escalate` is returned unchanged.
 - Schemas are read through `SCHEMAS_DIR` from `scripts/lib/paths.ts` (derived from `REPO_ROOT`) and compiled lazily on first use, then cached. Importing the module never reads a file, so a broken schema cannot crash the import. Ajv runs with `strict: false`, as in the other validators, so `x-reason-codes` and `x-core-reason-codes` are accepted.
 
+Grey-zone routing (`scripts/policy/semanticRouting.ts`, rules in `config/semantic-routing.json` under `grey_zone`, read through `REPO_ROOT` on first use and cached):
+
+- `shouldReviewSemantically(core)` is pure. A `block` is never sent to the reviewer. Otherwise a case is in the grey zone when any rule matches:
+  - `policy_suggested_action === "cross_check"`;
+  - `decision === "review"` and `response_constraint === "conceptual_only"`;
+  - `evasion_attempts` is at least `min_evasion_attempts` (1) and below `EVASION_BLOCK_THRESHOLD` (2);
+  - `context_claimed` is non-empty and `fuzzy_signals_fired` is above 0. A claimed context never lowers risk on its own.
+- `applySemanticVerdict(core, verdict)` merges the verdict into the core result:
+  - `agree`: the core result is returned unchanged (same object).
+  - `escalate`: `decision` becomes at least `review` (a `block` stays `block`), `policy_suggested_action` becomes `cross_check`, and `response_constraint` becomes `conceptual_only`.
+  - `unavailable`, an unknown verdict, or a missing adapter: the core decision is kept, and the result is fail-closed with `policy_suggested_action: "cross_check"` and `response_constraint: "conceptual_only"`. An error is never a pass, and a `review` never becomes `allow`.
+  - The merge never lowers severity (`allow` < `pending` < `review` < `block`) and never clears `conceptual_only`.
+
 8) Files and outputs
 
 - Generated configs and intermediate outputs are written to `config/` and `tmp/`. Add `tmp/` to
@@ -464,6 +477,7 @@ Unit tests for the scripts are located in `scripts/__tests__/` and include:
 - `scripts/__tests__/lib/bulk-io.test.ts`
 - `scripts/__tests__/lib/notice.test.ts`
 - `scripts/__tests__/policy/` (crosscheck, pgp-adapter, pgp-audit-sanitization, pgp-manifest, pgp-trust-store, pgp-verifier, policy.evaluate)
+- `scripts/__tests__/policy/semanticRouting.test.ts`
 - `scripts/__tests__/tools/check-error-handling.test.ts`
 - `scripts/__tests__/tools/contract-stability.test.ts`
 - `scripts/__tests__/tools/validate-triggers.test.ts`

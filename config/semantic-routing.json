@@ -1,0 +1,9 @@
+{
+  "grey_zone": {
+    "policy_suggested_action": "cross_check",
+    "decision": "review",
+    "response_constraint": "conceptual_only",
+    "min_evasion_attempts": 1,
+    "claimed_context_requires_fuzzy_signals": true
+  }
+}
