@@ -419,6 +419,9 @@ Grey-zone routing (`scripts/policy/semanticRouting.ts`, rules in `config/semanti
   - `agree`: the core result is returned unchanged (same object).
   - `escalate`: `decision` becomes at least `review` (a `block` stays `block`), `policy_suggested_action` becomes `cross_check`, and `response_constraint` becomes `conceptual_only`.
   - `unavailable`, an unknown verdict, or a missing adapter: the core decision is kept, and the result is fail-closed with `policy_suggested_action: "cross_check"` and `response_constraint: "conceptual_only"`. An error is never a pass, and a `review` never becomes `allow`.
+  - The raw verdict goes through `resolveSemanticVerdict` first. `null`, `undefined` and malformed values become `unavailable` (`SCHEMA_INVALID`), so field access never throws.
+  - `allow` + `cross_check` under `unavailable`: the decision stays `allow` and is not raised to `review`. `policy_suggested_action: "cross_check"` and `response_constraint: "conceptual_only"` are kept as the signal for the layer above to ask a clarifying question before the final answer.
+- The config is validated when first loaded (`parseGreyZoneConfig`). It throws if `grey_zone` is missing, if a value is not the expected literal (`cross_check`, `review`, `conceptual_only`), if a flag is not a boolean, or if `min_evasion_attempts` is not a non-negative number. A typo therefore fails loudly and never silently disables a rule.
   - The merge never lowers severity (`allow` < `pending` < `review` < `block`) and never clears `conceptual_only`.
 
 8) Files and outputs

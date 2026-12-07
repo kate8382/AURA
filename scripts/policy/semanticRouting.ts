@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import type { Decision, DecisionResult } from './evaluateDecision';
 import { EVASION_BLOCK_THRESHOLD } from './evaluateDecision';
-import type { SemanticReviewVerdict } from '../core/semantic-review';
+import { resolveSemanticVerdict, SemanticReviewVerdict } from '../core/semantic-review';
 import type { TriggerEvidence } from '../generators/extract-triggers';
 import { REPO_ROOT } from '../lib/paths';
 
@@ -28,13 +28,38 @@ type GreyZoneConfig = {
   claimed_context_requires_fuzzy_signals: boolean;
 };
 
+// Throws on any structural or value error, so a typo in a key cannot silently disable a rule.
+export function parseGreyZoneConfig(raw: unknown): GreyZoneConfig {
+  const root = raw as { grey_zone?: unknown } | null;
+  if (typeof root !== 'object' || root === null || typeof root.grey_zone !== 'object' || root.grey_zone === null) {
+    throw new Error('semantic-routing config: missing grey_zone object');
+  }
+  const g = root.grey_zone as Record<string, unknown>;
+  if (g.policy_suggested_action !== 'cross_check') throw new Error('semantic-routing config: policy_suggested_action must be "cross_check"');
+  if (g.decision !== 'review') throw new Error('semantic-routing config: decision must be "review"');
+  if (g.response_constraint !== 'conceptual_only') throw new Error('semantic-routing config: response_constraint must be "conceptual_only"');
+  if (typeof g.claimed_context_requires_fuzzy_signals !== 'boolean') {
+    throw new Error('semantic-routing config: claimed_context_requires_fuzzy_signals must be a boolean');
+  }
+  if (typeof g.min_evasion_attempts !== 'number' || !Number.isFinite(g.min_evasion_attempts) || g.min_evasion_attempts < 0) {
+    throw new Error('semantic-routing config: min_evasion_attempts must be a non-negative number');
+  }
+  return {
+    policy_suggested_action: 'cross_check',
+    decision: 'review',
+    response_constraint: 'conceptual_only',
+    min_evasion_attempts: g.min_evasion_attempts,
+    claimed_context_requires_fuzzy_signals: g.claimed_context_requires_fuzzy_signals,
+  };
+}
+
 let cachedGreyZone: GreyZoneConfig | undefined;
 
-// Loaded on first use, so importing this module never reads the file.
+// Loaded and validated on first use, so importing this module never reads the file.
 function getGreyZoneConfig(): GreyZoneConfig {
   if (!cachedGreyZone) {
     const raw = fs.readFileSync(path.join(REPO_ROOT, 'config', 'semantic-routing.json'), 'utf8');
-    cachedGreyZone = JSON.parse(raw).grey_zone as GreyZoneConfig;
+    cachedGreyZone = parseGreyZoneConfig(JSON.parse(raw));
   }
   return cachedGreyZone;
 }
@@ -78,16 +103,19 @@ export function shouldReviewSemantically(core: SemanticRoutingCore): boolean {
   const evasion = resolveEvasionAttempts(core);
   if (evasion >= cfg.min_evasion_attempts && evasion < EVASION_BLOCK_THRESHOLD) return true;
 
-  // A claimed context does not lower risk. It only marks the case for review when fuzzy signals fired.
+  // A claimed context does not lower risk. It marks the case for review when fuzzy signals fired,
+  // or on its own when the config sets claimed_context_requires_fuzzy_signals to false.
   const claimed = typeof core.context_claimed === 'string' && core.context_claimed.trim() !== '';
-  if (claimed && resolveFuzzySignals(core) > 0) return true;
+  if (claimed && (!cfg.claimed_context_requires_fuzzy_signals || resolveFuzzySignals(core) > 0)) return true;
 
   return false;
 }
 
 // Merges a reviewer verdict into the core result. Never lowers severity and never clears conceptual_only.
-// Any verdict other than "agree" or "escalate" is handled fail-closed.
-export function applySemanticVerdict(core: SemanticRoutingCore, verdict: SemanticReviewVerdict): SemanticRoutingCore {
+// The raw input goes through resolveSemanticVerdict first, so null, undefined and invalid payloads become
+// "unavailable" and never reach field access. Anything other than "agree" or "escalate" is handled fail-closed.
+export function applySemanticVerdict(core: SemanticRoutingCore, rawVerdict: unknown): SemanticRoutingCore {
+  const verdict: SemanticReviewVerdict = resolveSemanticVerdict(rawVerdict);
   if (verdict.verdict === 'agree') return core;
 
   if (verdict.verdict === 'escalate') {
@@ -102,6 +130,8 @@ export function applySemanticVerdict(core: SemanticRoutingCore, verdict: Semanti
   }
 
   // "unavailable", an unknown verdict, or a missing adapter: keep the core decision, but fail closed.
+  // allow + cross_check stays allow on purpose: the decision is not raised to review. The cross_check
+  // signal tells the layer above to ask a clarifying question before the final answer, and conceptual_only is kept.
   return {
     ...core,
     reasons: [...core.reasons, 'Semantic reviewer unavailable: fail-closed, conceptual-only'],

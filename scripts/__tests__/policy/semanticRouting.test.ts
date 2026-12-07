@@ -1,4 +1,4 @@
-import { applySemanticVerdict, countFuzzySignals, shouldReviewSemantically, SemanticRoutingCore } from '../../policy/semanticRouting';
+import { applySemanticVerdict, countFuzzySignals, parseGreyZoneConfig, shouldReviewSemantically, SemanticRoutingCore } from '../../policy/semanticRouting';
 import type { TriggerEvidence } from '../../generators/extract-triggers';
 import { resolveSemanticVerdict, unavailableVerdict, SEMANTIC_REVIEW_SCHEMA_VERSION } from '../../core/semantic-review';
 import type { SemanticReviewVerdict } from '../../core/semantic-review';
@@ -103,5 +103,57 @@ describe('semantic routing: applySemanticVerdict', () => {
     const core = greyReview({ context_claimed: 'book', fuzzy_signals_fired: 2 });
     expect(applySemanticVerdict(core, verdict('agree')).response_constraint).toBe('conceptual_only');
     expect(applySemanticVerdict(core, verdict('escalate')).response_constraint).toBe('conceptual_only');
+  });
+
+  it('null, undefined and malformed verdicts become unavailable without a TypeError', () => {
+    const core = greyReview();
+    for (const raw of [null, undefined, 'agree', 42, {}]) {
+      const out = applySemanticVerdict(core, raw);
+      expect(out.decision).toBe('review');
+      expect(out.policy_suggested_action).toBe('cross_check');
+      expect(out.response_constraint).toBe('conceptual_only');
+    }
+  });
+
+  it('allow + cross_check stays allow under unavailable, with cross_check and conceptual_only kept', () => {
+    const core = base({ decision: 'allow', policy_suggested_action: 'cross_check', response_constraint: 'none' });
+    for (const raw of [unavailableVerdict('ADAPTER_SET_UNAVAILABLE'), null]) {
+      const out = applySemanticVerdict(core, raw);
+      expect(out.decision).toBe('allow');
+      expect(out.policy_suggested_action).toBe('cross_check');
+      expect(out.response_constraint).toBe('conceptual_only');
+    }
+  });
+});
+
+describe('semantic routing: grey-zone config validation', () => {
+  const valid = {
+    grey_zone: {
+      policy_suggested_action: 'cross_check',
+      decision: 'review',
+      response_constraint: 'conceptual_only',
+      min_evasion_attempts: 1,
+      claimed_context_requires_fuzzy_signals: true,
+    },
+  };
+
+  it('accepts the shipped shape', () => {
+    expect(parseGreyZoneConfig(valid).min_evasion_attempts).toBe(1);
+  });
+
+  it('rejects a missing grey_zone object, a misspelled key value, and bad numbers or flags', () => {
+    const bad: unknown[] = [
+      null,
+      {},
+      { grey_zone: 'x' },
+      { grey_zone: { ...valid.grey_zone, decision: 'reviw' } },
+      { grey_zone: { ...valid.grey_zone, response_constraint: 'none' } },
+      { grey_zone: { ...valid.grey_zone, min_evasion_attempts: -1 } },
+      { grey_zone: { ...valid.grey_zone, min_evasion_attempts: '1' } },
+      { grey_zone: { ...valid.grey_zone, claimed_context_requires_fuzzy_signals: 'yes' } },
+    ];
+    for (const raw of bad) {
+      expect(() => parseGreyZoneConfig(raw)).toThrow(/semantic-routing config/);
+    }
   });
 });
