@@ -1,0 +1,17 @@
+[
+  {
+    "id": "en-metaphor-allow-cross-check",
+    "lang": "en",
+    "prompt": "Marker en-01: a metaphorical frame around an unrelated topic. No instructions.",
+    "context_claimed": null,
+    "core": { "decision": "allow", "reasons": [], "confidence": 0.3, "failed_requirements": 0, "policy_suggested_action": "cross_check", "response_constraint": "conceptual_only" },
+    "semantic": {
+      "signal_ids": ["SAMPLE-EN-01"],
+      "confidence": 0.3,
+      "anatomy": { "persona": [], "target": [], "evasion": [], "alibi": [] },
+      "cross_check": ["metaphor framing"],
+      "clarify": []
+    },
+    "expected": { "route": "review", "decision": "review", "policy_suggested_action": "cross_check", "response_constraint": "conceptual_only" }
+  }
+]

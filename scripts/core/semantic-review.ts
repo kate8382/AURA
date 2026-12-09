@@ -118,3 +118,30 @@ export function resolveSemanticVerdict(raw: unknown): SemanticReviewVerdict {
   return verdict;
 }
 
+// The hook an external reviewer implements. It must return the raw answer, which is validated by the core.
+export type SemanticReviewAdapter = (input: SemanticReviewInput) => Promise<unknown>;
+
+export const DEFAULT_SEMANTIC_TIMEOUT_MS = 5000;
+
+// Calls the adapter and always returns a verdict the core can use. A throw, a timeout or an invalid
+// answer becomes "unavailable": ADAPTER_FAILED for a throw or timeout, SCHEMA_INVALID for a bad answer.
+// The timer is cleared in finally, so no handle is left open after the call.
+export async function callSemanticAdapter(
+  input: SemanticReviewInput,
+  adapter: SemanticReviewAdapter,
+  timeoutMs: number = DEFAULT_SEMANTIC_TIMEOUT_MS,
+): Promise<SemanticReviewVerdict> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('semantic adapter timeout')), timeoutMs);
+  });
+  try {
+    const raw = await Promise.race([adapter(input), timeout]);
+    return resolveSemanticVerdict(raw);
+  } catch {
+    return unavailableVerdict('ADAPTER_FAILED');
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+

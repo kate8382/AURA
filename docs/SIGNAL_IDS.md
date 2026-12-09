@@ -27,6 +27,10 @@ When editing `config/signal-mapping.json` or performing bulk migrations, prefer 
   #154 applies `fuzzyKey` to both the marker and the input tokens. The validator rejects markers with separators,
   spaces or digits, and markers that collide under `fuzzyKey` within one concept. Validate with `npm run validate:concepts`.
 
+### Semantic layer (grey-zone reviewer)
+
+The semantic review layer (`scripts/core/semantic-review.ts`, `scripts/policy/semanticRouting.ts`, `scripts/core/semantic-adapter-mock.ts`) adds no new signal identifiers. Its reviewer verdicts use reason codes (`reason_codes` in `schemas/semantic-review-verdict.json`), not signal IDs. Signal IDs still come only from the existing mapping, and the semantic layer does not change them.
+
 ### Generating trigger lists and editing the mapping
 1. Collect unique normalized triggers from `synthetic_cases/` (writes into `tmp/`):
 

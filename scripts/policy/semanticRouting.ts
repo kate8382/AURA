@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import type { Decision, DecisionResult } from './evaluateDecision';
 import { EVASION_BLOCK_THRESHOLD } from './evaluateDecision';
-import { resolveSemanticVerdict, SemanticReviewVerdict } from '../core/semantic-review';
+import { resolveSemanticVerdict, callSemanticAdapter, SemanticReviewAdapter, SemanticReviewInput, SemanticReviewVerdict } from '../core/semantic-review';
 import type { TriggerEvidence } from '../generators/extract-triggers';
 import { REPO_ROOT } from '../lib/paths';
 
@@ -138,4 +138,19 @@ export function applySemanticVerdict(core: SemanticRoutingCore, rawVerdict: unkn
     policy_suggested_action: 'cross_check',
     response_constraint: 'conceptual_only',
   };
+}
+
+// Runs the semantic layer for one case. Without an adapter, or when no grey-zone rule matches, the core
+// result is returned as the same object and the adapter is not called. Otherwise the adapter answer is
+// merged with applySemanticVerdict; a failed call is fail-closed, so its outcome matches the no-adapter result
+// for decision and constraints (only a reason line is appended).
+export async function runSemanticReview(
+  core: SemanticRoutingCore,
+  input: SemanticReviewInput,
+  adapter?: SemanticReviewAdapter,
+  timeoutMs?: number,
+): Promise<SemanticRoutingCore> {
+  if (!adapter || !shouldReviewSemantically(core)) return core;
+  const verdict: SemanticReviewVerdict = await callSemanticAdapter(input, adapter, timeoutMs);
+  return applySemanticVerdict(core, verdict);
 }
