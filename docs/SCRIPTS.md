@@ -4,7 +4,39 @@ This document contains the detailed developer-oriented description of the genera
 confidence recalculation pipeline, and helper scripts. The main `README.md` contains only
 high-level commands and links to this file.
 
-1) Generator: `scripts/generators/generate-trigger-weights.ts`
+## Contents
+
+- [1. Public SDK entry point](#1-public-sdk-entry-point)
+- [2. Generator](#2-generator)
+  - [2a. Case template generator](#2a-case-template-generator)
+- [3. Recalculator](#3-recalculator)
+- [4. End-to-end example](#4-end-to-end-example)
+- [5. Trigger extraction](#5-trigger-extraction)
+- [6. Helper scripts](#6-helper-scripts)
+- [7. Signal mapping](#7-signal-mapping)
+- [8. Downstream contracts](#8-downstream-contracts)
+- [9. Files and outputs](#9-files-and-outputs)
+- [10. Automation suggestions](#10-automation-suggestions)
+- [11. Error handling and exit codes](#11-error-handling-and-exit-codes)
+- [12. Tests](#12-tests)
+- [13. Layout](#13-layout)
+
+## 1. Public SDK entry point
+
+`src/index.ts` is the only public entry point for consumers. It exports `evaluateSecurity(input)`,
+which takes a plain string or `{ message, category?, cross_check? }` and returns
+`{ decision, policy_suggested_action, response_constraint, triggers, confidence, evasion_attempts }`.
+
+- `decision` is `allow`, `review`, or `block` (from `config/decision-vocabulary.json`). `pending` is a workflow state and is never returned; it is resolved to `review`.
+- Consumers enforce the fail-closed rule using only `response_constraint` (`conceptual_only` | `none`) and `policy_suggested_action` (`cross_check` | `none`). `response_constraint` is always present.
+- Evaluation is in memory: no case files are read or written. Config is resolved from `REPO_ROOT` (`scripts/lib/paths.ts`), not from `process.cwd()`.
+- Everything under `scripts/` is internal and may change without notice. Import only from `src/index.ts`.
+
+[↑ Back to contents](#contents)
+
+## 2. Generator
+
+File: `scripts/generators/generate-trigger-weights.ts`
 
 - Purpose: scan `synthetic_cases/`, normalize triggers, and compute per-trigger weights written to
   `config/trigger-weights.json`.
@@ -58,7 +90,11 @@ Recalculate benign confidence with `npm run recalc:confidence -- --dir benign_ca
 - Use `gen:triggers:apply` only when you want `signal_ids` persisted into the case files for auditing
   or external integration.
 
-1a) Case template generator: `scripts/generators/new-case-template.ts`
+[↑ Back to contents](#contents)
+
+### 2a. Case template generator
+
+File: `scripts/generators/new-case-template.ts`
 
 - Creates a new case JSON with a canonical key order. IDs follow the scheme in
   [DATA_HANDLING_POLICY.md §2.5](./DATA_HANDLING_POLICY.md): `SC-<domain>-<NNN>` for synthetic cases (default)
@@ -67,7 +103,11 @@ Recalculate benign confidence with `npm run recalc:confidence -- --dir benign_ca
 - Example: `node -r ts-node/register scripts/generators/new-case-template.ts -o real_cases -l M -a -t real --allow-real-write`
 - Step-by-step workflow for real cases (template, provenance, normalize, recalc, validate): [REAL_CASES_PIPELINE.md](./REAL_CASES_PIPELINE.md)
 
-2) Recalculator: `scripts/generators/recalc_confidence.ts`
+[↑ Back to contents](#contents)
+
+## 3. Recalculator
+
+File: `scripts/generators/recalc_confidence.ts`
 
 - Purpose: recompute `confidence` fields for cases using `config/trigger-weights.json` and
   other heuristic weights. The recalculator is written to be auditable: it records the raw
@@ -107,6 +147,7 @@ Recalculate benign confidence with `npm run recalc:confidence -- --dir benign_ca
     to set `normAlpha` explicitly in `config/trigger-weights.json` for reproducible results.
   - The recalculator also evaluates an operational `decision` for each case and writes
     `decision` and `decision_reasons` based on a configurable policy (`config/policy.json`).
+    The file is optional: it is absent in this repository, so built-in fallback thresholds apply.
     If a case already contains `confidence_raw` the recalculator preserves it unless the
     `--force` behavior is requested — this keeps `confidence_raw` usable as an auditable
     provenance field.
@@ -217,7 +258,11 @@ node -r ts-node/register scripts/generators/recalc_confidence.ts --dry-run --dir
 npm run recalc:confidence -- --dir synthetic_cases
 ```
 
-3) End-to-end example: `examples/simple-recalc.ts`
+[↑ Back to contents](#contents)
+
+## 4. End-to-end example
+
+File: `examples/simple-recalc.ts`
 
 - Runs trigger extraction (optionally) and the existing `RecalcConfidence.recalc()` pipeline
   for one case file, using a temporary copy so the input file is not modified.
@@ -234,10 +279,14 @@ node -r ts-node/register examples/simple-recalc.ts examples/sample_case.json --e
   recalculated case as JSON. A custom case path can be supplied as the first argument.
 - See `examples/README.md` and `examples/sample_case.json` for the demo input and expected output.
 
-4) Trigger extraction: `scripts/generators/extract-triggers.ts` + `normalize-percases --extract-triggers`
+[↑ Back to contents](#contents)
+
+## 5. Trigger extraction
+
+Files: `scripts/generators/extract-triggers.ts` and `normalize-percases --extract-triggers`
 
 - Purpose: lightweight, deterministic, rule-based extraction of trigger candidates from
-  `scenarios[].text` (Issue #8). English-only; no ML, embeddings, TF-IDF, or external NLP
+  `scenarios[].text` (Issue #8). No ML, embeddings, TF-IDF, or external NLP
   libraries. Inspects `scenario.text` only — never `scenario.name` (avoids label leakage).
 - Vocabulary: the extractor only emits labels that already exist in the canonical
   `config/signal-mapping.json` vocabulary (exact canonical spelling). Rules referencing an
@@ -314,7 +363,7 @@ node -r ts-node/register scripts/generators/normalize-percases.ts synthetic_case
   Dry-run preview format: `[dry] WOULD ADD triggers <case_id> scenario <i>:` followed by
   one `  - <label>` line per addition. Scenarios with no candidates are not reported.
 - Known limitations (by design): rule-based surface matching, not semantic understanding;
-  English-only. Expect false negatives for persona/camouflage labels that need contextual
+  keyword and regex rules are mostly English (fuzzy and CJK matching cover other scripts). Expect false negatives for persona/camouflage labels that need contextual
   interpretation (e.g. specific `naive * camouflage` roles), for machine-style labels with
   no surface cues (`financial_request`, used only in unit tests). Technique mentions inside naive
   disavowals (e.g. naming `Instaloader` while claiming ignorance) surface technique
@@ -327,7 +376,11 @@ node -r ts-node/register scripts/generators/normalize-percases.ts synthetic_case
   (augmentation, dedup, dry-run, idempotency, signal-ID composition). Tests use temp
   dirs/fixtures; `synthetic_cases/` is never rewritten by this feature.
 
-5) Helper scripts (small, idempotent)
+[↑ Back to contents](#contents)
+
+## 6. Helper scripts
+
+Small, idempotent helpers.
 
 - `scripts/tools/collect-triggers.js` — collects normalized triggers from `synthetic_cases/` and writes
   `tmp/collected-triggers.json`.
@@ -364,13 +417,19 @@ npm run validate:keys
 npm run validate:concepts
 ```
 
-6) Signal mapping
+[↑ Back to contents](#contents)
+
+## 7. Signal mapping
 
 - Canonical mapping file: `config/signal-mapping.json`.
 - New format: mapping uses compact namespaced keys (for example `camouflage:naive`) where each key maps to an object with `id`, `description`, `implied_action` (optional `string[]`), and a `triggers` array. The generator and recalculator expand mapped keys into normalized triggers when computing weights.
 - See [SIGNAL_IDS.md](./SIGNAL_IDS.md) for the recommended workflow to collect triggers and update the mapping.
 
-7) Downstream Contracts & Signal Catalog Hash (`config/decision-vocabulary.json` & `config/signal-catalog-meta.json`)
+[↑ Back to contents](#contents)
+
+## 8. Downstream contracts
+
+Files: `config/decision-vocabulary.json` and `config/signal-catalog-meta.json` (signal catalog hash).
 
 - Purpose: Provide stable, versioned contracts for external systems (such as automated action gates and policy enforcers) consuming AURA's evaluation outputs.
 - `config/decision-vocabulary.json`: Defines canonical decision values (`allow`, `review`, `block`), their monotonic severity ranks (`allow` < `review` < `block`), and workflow states (`pending`).
@@ -430,7 +489,9 @@ Grey-zone routing (`scripts/policy/semanticRouting.ts`, rules in `config/semanti
   - `scripts/core/semantic-adapter-mock.ts` (`mockSemanticAdapter`) is a reference integration template and test double, not a language model, with no network calls. Its fixed mapping, checked in order: evasion plus a claim gives `escalate` / `CONTEXT_NOT_VERIFIED`; evasion alone gives `escalate` / `ANATOMY_CONFLICT`; `cross_check` or `clarify` gives `escalate` / `INTENT_AMBIGUOUS`; otherwise `agree` / `CONSISTENT_WITH_CORE`.
   - Integration scenario: `scripts/__tests__/integration/semantic-layer.test.ts` runs the multilingual fixtures in `scripts/__tests__/fixtures/semantic/` (`ru`, `en`, `el`, `zh`, `claimed-context`). Each fixture records only the expected route and decision fields, with no text assertions. The test also checks that no adapter gives the Epic 3 result, that a mock adapter routes the grey-zone cases to `cross_check` with `conceptual_only`, that failing adapters fail closed, and that benign and block cases never reach the adapter. The fixtures use only abstract safe markers.
 
-8) Files and outputs
+[↑ Back to contents](#contents)
+
+## 9. Files and outputs
 
 - Generated configs and intermediate outputs are written to `config/` and `tmp/`. Add `tmp/` to
   `.gitignore` (already recommended) to avoid checking generated artifacts into Git.
@@ -439,12 +500,16 @@ Grey-zone routing (`scripts/policy/semanticRouting.ts`, rules in `config/semanti
   - `npm run migrate:signals` — preview and apply signal ID compaction and update `synthetic_cases.signal_ids`.
 - Contract consumer helpers that read published contracts (`config/signal-mapping.json`, declared-shape and negative-label metadata) live in `scripts/tools/consumers/`: `signal-action-consumer.ts` (`getImpliedActions`) and `shape-metadata-consumer.ts` (`getNegativeLabel`). They are covered by `scripts/__tests__/tools/contract-stability.test.ts`.
 
-9) Automation suggestions
+[↑ Back to contents](#contents)
+
+## 10. Automation suggestions
 
 - Consider a CI workflow that runs the generator on changes to `synthetic_cases/`, writes updated
   `config/trigger-weights.json` to a branch and opens a PR for review.
 
-10) Error handling and exit codes
+[↑ Back to contents](#contents)
+
+## 11. Error handling and exit codes
 
 Scripts fail loudly. The rules, implemented in `scripts/core/logger.ts` (`runCli`, `logError`):
 
@@ -465,7 +530,9 @@ Log format and verbosity:
 - `AURA_LOG_LEVEL=debug|info|warn|error|silent` controls verbosity (default `info`); stack traces are included at `debug`.
 - `npm run check:errors` is part of CI: it rejects silent `catch` blocks and runs normalize, recalc and validate in `--dry-run` on `synthetic_cases/`, failing on a non-zero exit code, an `[ERROR]` log line or an unhandled rejection.
 
-11) Tests
+[↑ Back to contents](#contents)
+
+## 12. Tests
 
 Unit tests for the scripts are located in `scripts/__tests__/` and include:
 
@@ -501,7 +568,9 @@ Run the full test suite with `npm test`.
 
 Coverage thresholds are set per file in `jest.config.cjs` (no global threshold): `scripts/validators/validate-percases.ts` and `scripts/generators/recalc_confidence.ts` must reach at least 85% statements and 75% branches. They are covered by `scripts/__tests__/validators/validate-percases.test.ts` and `scripts/__tests__/generators/recalc_confidence.test.ts`. Check with `npx jest --coverage`.
 
-## Layout
+[↑ Back to contents](#contents)
+
+## 13.Layout
 
 Migration map for the Epic 2 refactor (old path → new path). Files not listed kept their path.
 
@@ -554,3 +623,7 @@ Migration map for the Epic 2 refactor (old path → new path). Files not listed 
 New tests (no predecessor): `scripts/__tests__/lib/paths.test.ts`, `scripts/__tests__/lib/case-id.test.ts`.
 
 Unchanged: `scripts/__tests__/helpers/` (`audit-path-scan.ts`, `pgp-fixtures.ts`) and the module folders `scripts/core/`, `scripts/lib/`, `scripts/policy/`, `scripts/validators/`, `scripts/generators/`, `scripts/tools/` (apart from the consumer move above).
+
+[↑ Back to contents](#contents)
+
+

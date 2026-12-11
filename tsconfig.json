@@ -14,5 +14,5 @@
     "noImplicitAny": true,
     "rootDir": "."
   },
-  "include": ["scripts/**/*.ts", "*.ts"]
+  "include": ["src/**/*.ts", "scripts/**/*.ts", "*.ts"]
 }
