@@ -24,6 +24,8 @@ export type CrossCheckHistoryInput = {
 export type SecurityCaseInput = {
   message: string;
   category?: string;
+  /** Top-level cross-check answers. When provided, takes priority over `cross_check.history`. */
+  crossCheckHistory?: CrossCheckHistoryInput[];
   cross_check?: {
     questions?: CrossCheckQuestionInput[];
     history?: CrossCheckHistoryInput[];
@@ -36,13 +38,14 @@ export type SecurityInput = string | SecurityCaseInput;
 export type SecurityVerdict = {
   decision: SecurityDecision;
   /**
-   * Consumers must rely on this field together with `response_constraint` (fail-closed).
    * `cross_check` means the case must go through cross-check before any full answer.
+   * Consumers must rely on this field together with `response_constraint` (fail-closed).
    */
   policy_suggested_action: 'cross_check' | 'none';
   /**
    * Consumers must rely on this field together with `policy_suggested_action` (fail-closed).
    * `conceptual_only` restricts the answer to conceptual discussion; `none` means no restriction.
+   * Always `conceptual_only` when `decision` is `block`, so a consumer that checks only this field stays fail-closed.
    */
   response_constraint: 'conceptual_only' | 'none';
   /** Canonical trigger IDs that contributed to the verdict. No scoring internals. */

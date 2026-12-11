@@ -3,6 +3,8 @@ import os from 'os';
 import path from 'path';
 import { evaluateSecurity } from '../../../src/index';
 import { RecalcConfidence } from '../../generators/recalc_confidence';
+import { PolicyEvaluator } from '../../policy/evaluateDecision';
+import { CrossCheckAdapter } from '../../policy/crossCheckAdapter';
 import { getSharedExtractor } from '../../generators/extract-triggers';
 import { REPO_ROOT } from '../../lib/paths';
 
@@ -93,4 +95,38 @@ describe('public evaluateSecurity API', () => {
       }
     },
   );
+
+  it('block decision is always conceptual_only, even if the engine returns "none"', async () => {
+    const spy = jest.spyOn(PolicyEvaluator.prototype, 'evaluate').mockReturnValue({
+      decision: 'block',
+      reasons: ['forced for test'],
+      confidence: 0.99,
+      failed_requirements: 0,
+      policy_suggested_action: 'none',
+      response_constraint: 'none',
+    } as ReturnType<PolicyEvaluator['evaluate']>);
+    try {
+      const v = await evaluateSecurity('hello');
+      expect(v.decision).toBe('block');
+      expect(v.response_constraint).toBe('conceptual_only');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('crossCheckHistory takes priority over cross_check.history', async () => {
+    const spy = jest.spyOn(CrossCheckAdapter.prototype, 'evaluateCrossChecks');
+    const questions = [{ id: 'q1', title: 'Q1', type: 'boolean' as const }];
+    try {
+      await evaluateSecurity({
+        message: FUZZY_ONLY,
+        crossCheckHistory: [{ question_id: 'q1', answer: 'top' }],
+        cross_check: { questions, history: [{ question_id: 'q1', answer: 'nested' }] },
+      });
+      const caseArg = spy.mock.calls[0][0];
+      expect(caseArg.cross_check?.history).toEqual([{ question_id: 'q1', answer: 'top' }]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });

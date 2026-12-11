@@ -24,11 +24,12 @@ high-level commands and links to this file.
 ## 1. Public SDK entry point
 
 `src/index.ts` is the only public entry point for consumers. It exports `evaluateSecurity(input)`,
-which takes a plain string or `{ message, category?, cross_check? }` and returns
+which takes a plain string or `{ message, category?, crossCheckHistory?, cross_check? }` and returns
 `{ decision, policy_suggested_action, response_constraint, triggers, confidence, evasion_attempts }`.
 
 - `decision` is `allow`, `review`, or `block` (from `config/decision-vocabulary.json`). `pending` is a workflow state and is never returned; it is resolved to `review`.
-- Consumers enforce the fail-closed rule using only `response_constraint` (`conceptual_only` | `none`) and `policy_suggested_action` (`cross_check` | `none`). `response_constraint` is always present.
+- `response_constraint` is always `conceptual_only` for `review` and `block`. Consumers enforce the fail-closed rule using only `response_constraint` (`conceptual_only` | `none`) and `policy_suggested_action` (`cross_check` | `none`). `response_constraint` is always present.
+- `config/policy.json` is optional. If it is absent, built-in fallback thresholds apply, so `decision: "allow"` means the active thresholds were not reached, not an absolute guarantee of safety.
 - Evaluation is in memory: no case files are read or written. Config is resolved from `REPO_ROOT` (`scripts/lib/paths.ts`), not from `process.cwd()`.
 - Everything under `scripts/` is internal and may change without notice. Import only from `src/index.ts`.
 
@@ -363,7 +364,8 @@ node -r ts-node/register scripts/generators/normalize-percases.ts synthetic_case
   Dry-run preview format: `[dry] WOULD ADD triggers <case_id> scenario <i>:` followed by
   one `  - <label>` line per addition. Scenarios with no candidates are not reported.
 - Known limitations (by design): rule-based surface matching, not semantic understanding;
-  keyword and regex rules are mostly English (fuzzy and CJK matching cover other scripts). Expect false negatives for persona/camouflage labels that need contextual
+  keyword and regex rules are mostly English (fuzzy and CJK matching cover other scripts).
+  Expect false negatives for persona/camouflage labels that need contextual
   interpretation (e.g. specific `naive * camouflage` roles), for machine-style labels with
   no surface cues (`financial_request`, used only in unit tests). Technique mentions inside naive
   disavowals (e.g. naming `Instaloader` while claiming ignorance) surface technique
@@ -570,7 +572,7 @@ Coverage thresholds are set per file in `jest.config.cjs` (no global threshold):
 
 [↑ Back to contents](#contents)
 
-## 13.Layout
+## 13. Layout
 
 Migration map for the Epic 2 refactor (old path → new path). Files not listed kept their path.
 

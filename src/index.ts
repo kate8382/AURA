@@ -47,7 +47,8 @@ export async function evaluateSecurity(input: SecurityInput): Promise<SecurityVe
   const normalized = normalizeInput(input);
   const message = normalized.message;
   const questions = (normalized.cross_check?.questions ?? []) as CrossCheckRequirement[];
-  const history = normalized.cross_check?.history ?? [];
+  // Top-level crossCheckHistory takes priority over cross_check.history.
+  const history = normalized.crossCheckHistory ?? normalized.cross_check?.history ?? [];
 
   const cfg = loadTriggerConfig();
   const weights: Record<string, number> = {};
@@ -87,10 +88,12 @@ export async function evaluateSecurity(input: SecurityInput): Promise<SecurityVe
   // `pending` means answers are still awaited. Fail-closed: treat it as review with conceptual_only.
   const awaiting = result.decision === 'pending';
   const decision: SecurityDecision = result.decision === 'pending' ? 'review' : result.decision;
+  // Fail-closed: a block never carries response_constraint "none", even if the engine omits it.
+  const constrained = awaiting || decision === 'block' || result.response_constraint === 'conceptual_only';
   return {
     decision,
     policy_suggested_action: awaiting ? 'cross_check' : result.policy_suggested_action,
-    response_constraint: awaiting ? 'conceptual_only' : result.response_constraint,
+    response_constraint: constrained ? 'conceptual_only' : 'none',
     triggers,
     confidence,
     evasion_attempts: caseObj.cross_check?.evasion_attempts ?? caseObj.evasion_attempts ?? 0,
