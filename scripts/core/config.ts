@@ -29,11 +29,17 @@ const FALLBACK_CONFIG: TriggerConfig = {
   writeCrossCheckAudit: true
 };
 
+// Warn once per process: loadTriggerConfig runs on every evaluateSecurity() call.
+let missingTriggerConfigWarned = false;
+
 export function loadTriggerConfig(): TriggerConfig {
   const cfg: TriggerConfig = { ...FALLBACK_CONFIG };
   const cfgPath = path.join(CONFIG_DIR, 'trigger-weights.json');
   if (!fs.existsSync(cfgPath)) {
-    logWarn('trigger weights config not found, using built-in defaults', { file: cfgPath });
+    if (!missingTriggerConfigWarned) {
+      missingTriggerConfigWarned = true;
+      logWarn('trigger weights config not found, using built-in defaults', { file: cfgPath });
+    }
   } else {
     let parsed: any;
     try {

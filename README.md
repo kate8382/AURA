@@ -67,6 +67,7 @@ _Found this project useful or interesting? Drop a ⭐ — plus to your developer
 │       ├── synthetic/
 │       └── real/            # Provenance required
 ├── schemas/                 # JSON Schemas for cases and config
+├── src/                     # Public SDK entry point: evaluateSecurity() in src/index.ts
 └── scripts/                 # Validation, normalization, confidence recalculation
     ├── core/                # Shared runtime modules: logger, config, utils
     ├── lib/                 # Shared helpers: repo paths, case IDs, CLI parsing, bulk I/O, NOTICE.md reader
@@ -143,25 +144,19 @@ Full command reference, flags, exit codes: [docs/SCRIPTS.md](docs/SCRIPTS.md).
 
 - Real-case workflow (template → provenance → normalize → recalc → validate): [docs/REAL_CASES_PIPELINE.md](docs/REAL_CASES_PIPELINE.md).
 - Signal IDs and trigger mapping (`config/signal-mapping.json`): [docs/SIGNAL_IDS.md](docs/SIGNAL_IDS.md).
-- Trigger weights in `config/trigger-weights.json` are generated from case triggers; `real_cases/` is included only with `--include-real`; `benign_cases/` is always excluded.
-- Published contracts for downstream consumers live in `config/` (`decision-vocabulary.json`, `signal-catalog-meta.json`, `signal-mapping.json`); details in [docs/SCRIPTS.md](docs/SCRIPTS.md).
 
 ### Error handling
 
-- Scripts exit with a non-zero code on failure, including in `--dry-run`, and log errors as `[ERROR] ... file=... error=...`.
-- `AURA_LOG_FORMAT=json` switches output to one JSON object per line; `AURA_LOG_LEVEL=debug|info|warn|error|silent` controls verbosity (default `info`).
-- `npm run check:errors` (run in CI) rejects silent `catch` blocks and fails on non-zero exits or `[ERROR]` lines.
+Scripts exit with a non-zero code on failure and log `[ERROR]` lines; `npm run check:errors` runs in CI. Details: [docs/SCRIPTS.md](docs/SCRIPTS.md#11-error-handling-and-exit-codes).
 
-Details: [docs/SCRIPTS.md](docs/SCRIPTS.md).
+### Public SDK entry point
+
+The public entry point is `evaluateSecurity(input)` in `src/index.ts`. Usage, verdict fields, and the fail-closed rule: [docs/SCRIPTS.md](docs/SCRIPTS.md#1-public-sdk-entry-point).
 
 ### Downstream Contracts
 
-For external consumers (e.g., downstream gates or analysis tools), AURA publishes versioned contracts in `config/`:
+Versioned contracts for external consumers live in `config/` and `schemas/`. Details: [docs/SCRIPTS.md](docs/SCRIPTS.md#8-downstream-contracts).
 
-- `decision-vocabulary.json`: Defines the canonical set of decision values, their monotonic severity ranks (`allow` < `review` < `block`), and workflow states (e.g., `pending`).
-- `signal-catalog-meta.json`: Contains a versioned SHA-256 hash of `signal-mapping.json`. Consumers can pin this hash to detect drift in the signal catalog. Regenerate via `npm run gen:signal-hash`.
-- `signal-mapping.json`: Defines the canonical signal catalog used by AURA, including optional `implied_action` arrays that map risk signals to downstream action classes for policy enforcement.
-- `schemas/per-case-schema.json`: case records may also include optional `negative_labels` metadata. This supports safe trial evaluation by distinguishing `confirmed_negative` / `benign` from `unknown` cases without breaking older corpus files. Trial engines fail closed: a missing `domain` never matches, and FPR is `null` (insufficient data) when there are no labelled negatives.
 
 ## CI & Automation
 
@@ -169,7 +164,7 @@ For external consumers (e.g., downstream gates or analysis tools), AURA publishe
 - `.github/workflows/regenerate-trigger-weights.yml`: regenerates `config/trigger-weights.json` on a weekly schedule or by manual dispatch and opens a PR with the result.
 - `.github/workflows/traffic-history*.yml`: traffic history collection and report generation.
 
-Error handling and exit codes are described in [docs/SCRIPTS.md](docs/SCRIPTS.md).
+Error handling and exit codes: [docs/SCRIPTS.md](docs/SCRIPTS.md#11-error-handling-and-exit-codes).
 
 ## Case format
 
@@ -179,7 +174,7 @@ Authored fields are written by hand. Script-written fields are produced by the c
 - Script-written: `signal_ids` (`--apply-signal-ids`), `confidence_raw`, `confidence`, `decision_reasons`, `cross_check_audit` (`npm run recalc:confidence`).
 - Real cases (`RC-` prefix) also carry a `provenance` block: `source_id` (matches `real_cases/NOTICE.md`), `source_url` with `?row=X`, `license`, `authors`, and `redaction_status`. Synthetic cases (`SC-`) have no `provenance`.
 
-`confidence_raw` is the auditable raw evidence sum and may exceed 1.0. `confidence` is the normalized [0..1] score used by policy logic. The full schema is in [schemas/per-case-schema.json](schemas/per-case-schema.json).
+The full schema is in [schemas/per-case-schema.json](schemas/per-case-schema.json). How `confidence_raw` and `confidence` are computed: [docs/SCRIPTS.md](docs/SCRIPTS.md#3-recalculator).
 
 Minimal synthetic example (fields annotated by origin in the list above):
 
