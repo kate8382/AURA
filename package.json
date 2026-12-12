@@ -1,12 +1,32 @@
 {
-  "name": "AURA-ai_user_risk_assessment",
+  "name": "@kate8382/aura-engine",
   "version": "0.2.0",
-  "private": true,
+  "description": "Deterministic risk-assessment engine, behavioral matrices, and fail-closed cross-check routing for human–AI interactions.",
+  "private": false,
   "author": {
     "name": "Ecaterina Sevciuc",
     "email": "e.sevciuc82@gmail.com"
   },
-  "license": "BSL-1.1",
+  "license": "BUSL-1.1",
+  "publishConfig": {
+    "access": "public"
+  },
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "default": "./dist/src/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "config",
+    "schemas",
+    "README.md",
+    "LICENSE",
+    "DATA_LICENSE"
+  ],
   "licenseChangeDate": "2029-10-05",
   "licenseChangeTo": "Apache-2.0",
   "dataLicense": "CC-BY-NC-4.0",
@@ -35,6 +55,8 @@
     "node": ">=18"
   },
   "scripts": {
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
     "validate": "node -r ts-node/register scripts/validators/validate-percases.ts synthetic_cases && npm run validate:concepts",
     "test": "jest",
     "test:watch": "jest --watch",

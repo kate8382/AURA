@@ -20,6 +20,7 @@ high-level commands and links to this file.
 - [11. Error handling and exit codes](#11-error-handling-and-exit-codes)
 - [12. Tests](#12-tests)
 - [13. Layout](#13-layout)
+- [14. Build and packaging](#14-build-and-packaging)
 
 ## 1. Public SDK entry point
 
@@ -573,60 +574,13 @@ Coverage thresholds are set per file in `jest.config.cjs` (no global threshold):
 
 [↑ Back to contents](#contents)
 
-## 13. Layout
+## 13. Build and packaging
 
-Migration map for the Epic 2 refactor (old path → new path). Files not listed kept their path.
-
-| Old path | New path |
-|---|---|
-| `scripts/config.ts` | `scripts/core/config.ts` |
-| `scripts/logger.ts` | `scripts/core/logger.ts` |
-| `scripts/utils.ts` | `scripts/core/utils.ts` |
-| `scripts/validate-percases.ts` | `scripts/validators/validate-percases.ts` |
-| `scripts/extract-triggers.ts` | `scripts/generators/extract-triggers.ts` |
-| `scripts/generate-trigger-weights.ts` | `scripts/generators/generate-trigger-weights.ts` |
-| `scripts/new-case-template.ts` | `scripts/generators/new-case-template.ts` |
-| `scripts/normalize-percases.ts` | `scripts/generators/normalize-percases.ts` |
-| `scripts/recalc_confidence.ts` | `scripts/generators/recalc_confidence.ts` |
-| `scripts/tools/clean-public-cases.ts` | `scripts/tools/clean-cases.ts` |
-| `scripts/tools/shape-metadata-consumer.ts` | `scripts/tools/consumers/shape-metadata-consumer.ts` |
-| `scripts/tools/signal-action-consumer.ts` | `scripts/tools/consumers/signal-action-consumer.ts` |
-| `scripts/__tests__/config.test.ts` | `scripts/__tests__/core/config.test.ts` |
-| `scripts/__tests__/logger.test.ts` | `scripts/__tests__/core/logger.test.ts` |
-| `scripts/__tests__/reorder-case-keys.test.ts` | `scripts/__tests__/core/reorder-case-keys.test.ts` |
-| `scripts/__tests__/extract-triggers.test.ts` | `scripts/__tests__/generators/extract-triggers.test.ts` |
-| `scripts/__tests__/extract-triggers.golden.test.ts` | `scripts/__tests__/generators/extract-triggers.golden.test.ts` |
-| `scripts/__tests__/generate-trigger-weights.test.ts` | `scripts/__tests__/generators/generate-trigger-weights.test.ts` |
-| `scripts/__tests__/generate-trigger-weights-preserve.test.ts` | `scripts/__tests__/generators/generate-trigger-weights-preserve.test.ts` |
-| `scripts/__tests__/new-case-template.test.ts` | `scripts/__tests__/generators/new-case-template.test.ts` |
-| `scripts/__tests__/new-case-template.stdin.test.ts` | `scripts/__tests__/generators/new-case-template.stdin.test.ts` |
-| `scripts/__tests__/normalize-percases.unit.test.ts` | `scripts/__tests__/generators/normalize-percases.unit.test.ts` |
-| `scripts/__tests__/normalize-percases-extract.test.ts` | `scripts/__tests__/generators/normalize-percases-extract.test.ts` |
-| `scripts/__tests__/recalc_confidence.test.ts` | `scripts/__tests__/generators/recalc_confidence.test.ts` |
-| `scripts/__tests__/validators/notice-source-id.test.ts` | `scripts/__tests__/lib/notice.test.ts` |
-| `scripts/__tests__/bulk-io.test.ts` | `scripts/__tests__/lib/bulk-io.test.ts` |
-| `scripts/__tests__/cases-cli.test.ts` | `scripts/__tests__/lib/cases-cli.test.ts` |
-| `scripts/__tests__/crosscheck.test.ts` | `scripts/__tests__/policy/crosscheck.test.ts` |
-| `scripts/__tests__/pgp-adapter.test.ts` | `scripts/__tests__/policy/pgp-adapter.test.ts` |
-| `scripts/__tests__/pgp-audit-sanitization.test.ts` | `scripts/__tests__/policy/pgp-audit-sanitization.test.ts` |
-| `scripts/__tests__/pgp-manifest.test.ts` | `scripts/__tests__/policy/pgp-manifest.test.ts` |
-| `scripts/__tests__/pgp-trust-store.test.ts` | `scripts/__tests__/policy/pgp-trust-store.test.ts` |
-| `scripts/__tests__/pgp-verifier.test.ts` | `scripts/__tests__/policy/pgp-verifier.test.ts` |
-| `scripts/__tests__/policy.evaluate.test.ts` | `scripts/__tests__/policy/policy.evaluate.test.ts` |
-| `scripts/__tests__/validate-percases.test.ts` | `scripts/__tests__/validators/validate-percases.test.ts` |
-| `scripts/__tests__/contract-stability.test.ts` | `scripts/__tests__/tools/contract-stability.test.ts` |
-| `scripts/__tests__/check-error-handling.test.ts` | `scripts/__tests__/tools/check-error-handling.test.ts` |
-| `scripts/__tests__/validate-triggers.test.ts` | `scripts/__tests__/tools/validate-triggers.test.ts` |
-| `scripts/__tests__/validate-trusted-keys.test.ts` | `scripts/__tests__/tools/validate-trusted-keys.test.ts` |
-| `scripts/__tests__/error-handling.test.ts` | `scripts/__tests__/integration/error-handling.test.ts` |
-| `scripts/__tests__/pipeline-integration.test.ts` | `scripts/__tests__/integration/pipeline-integration.test.ts` |
-| `scripts/__tests__/examples-smoke.test.ts` | `scripts/__tests__/integration/examples-smoke.test.ts` |
-| `scripts/__tests__/provenance-schema.test.ts` | `scripts/__tests__/integration/provenance-schema.test.ts` |
-
-New tests (no predecessor): `scripts/__tests__/lib/paths.test.ts`, `scripts/__tests__/lib/case-id.test.ts`.
-
-Unchanged: `scripts/__tests__/helpers/` (`audit-path-scan.ts`, `pgp-fixtures.ts`) and the module folders `scripts/core/`, `scripts/lib/`, `scripts/policy/`, `scripts/validators/`, `scripts/generators/`, `scripts/tools/` (apart from the consumer move above).
+- `npm run build` removes `dist/` and compiles `tsconfig.build.json`. It includes only `src/**/*.ts` and follows their imports into `scripts/`. Tests, `real_cases/`, and the generator CLIs that the entry point does not import are not compiled.
+- The output is `dist/src/index.js` and `dist/src/index.d.ts` (plus `.d.ts.map`, `.js.map`), along with the reachable modules under `dist/scripts/`.
+- `main`, `types`, and `exports["."]` in `package.json` point to `dist/src/index.js` and `dist/src/index.d.ts`. Keep them in sync with `tsconfig.build.json` if the output layout changes.
+- `npm run prepack` runs the build before `npm pack` and `npm publish`, so the tarball always contains a fresh `dist/`.
+- The npm package is limited by the `files` field in `package.json`: `dist/`, `config/`, `schemas/`, `README.md`, `LICENSE`, `DATA_LICENSE`. Sources under `scripts/`, tests, `synthetic_cases/`, `real_cases/`, `benign_cases/`, and `docs/` stay in the repository only. Check the result with `npm pack --dry-run`.
+- `dist/` is listed in `.gitignore`.
 
 [↑ Back to contents](#contents)
-
-
