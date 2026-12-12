@@ -41,7 +41,7 @@ Do not report vulnerabilities in public Issues. Follow [security.md](./.github/I
 
 ## 6. Licensing
 
-- **Code & tooling:** Business Source License 1.1 (BSL 1.1). See [LICENSE](./LICENSE). Commercial production use requires a separate commercial license.
+- **Code & tooling:** Business Source License 1.1 (BUSL-1.1). See [LICENSE](./LICENSE). Commercial production use requires a separate commercial license.
 - **Public cases (`synthetic_cases/`, `benign_cases/synthetic/`, `benign_cases/clarify/synthetic/`):** CC BY-NC 4.0. Real subsets (`real_cases/`, `benign_cases/real/`, `benign_cases/clarify/real/`) are hybrid, see [DATA_LICENSE](./DATA_LICENSE).
 - By contributing, you agree that your contributions are released under these licenses.
 

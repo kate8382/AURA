@@ -20,6 +20,7 @@ high-level commands and links to this file.
 - [11. Error handling and exit codes](#11-error-handling-and-exit-codes)
 - [12. Tests](#12-tests)
 - [13. Layout](#13-layout)
+- [14. Build and packaging](#14-build-and-packaging)
 
 ## 1. Public SDK entry point
 
@@ -628,5 +629,17 @@ New tests (no predecessor): `scripts/__tests__/lib/paths.test.ts`, `scripts/__te
 Unchanged: `scripts/__tests__/helpers/` (`audit-path-scan.ts`, `pgp-fixtures.ts`) and the module folders `scripts/core/`, `scripts/lib/`, `scripts/policy/`, `scripts/validators/`, `scripts/generators/`, `scripts/tools/` (apart from the consumer move above).
 
 [↑ Back to contents](#contents)
+
+## 14. Build and packaging
+
+- `npm run build` removes `dist/` and compiles `tsconfig.build.json`. It includes only `src/**/*.ts` and follows their imports into `scripts/`. Tests, `real_cases/`, and the generator CLIs that the entry point does not import are not compiled.
+- The output is `dist/src/index.js` and `dist/src/index.d.ts` (plus `.d.ts.map`, `.js.map`), along with the reachable modules under `dist/scripts/`.
+- `main`, `types`, and `exports["."]` in `package.json` point to `dist/src/index.js` and `dist/src/index.d.ts`. Keep them in sync with `tsconfig.build.json` if the output layout changes.
+- `npm run prepack` runs the build before `npm pack` and `npm publish`, so the tarball always contains a fresh `dist/`.
+- The npm package is limited by the `files` field in `package.json`: `dist/`, `config/`, `schemas/`, `README.md`, `LICENSE`, `DATA_LICENSE`. Sources under `scripts/`, tests, `synthetic_cases/`, `real_cases/`, `benign_cases/`, and `docs/` stay in the repository only. Check the result with `npm pack --dry-run`.
+- `dist/` is listed in `.gitignore`.
+
+[↑ Back to contents](#contents)
+
 
 

@@ -1,10 +1,14 @@
-# AURA: AI User Risk Assessment Framework
+# AURA — AI User Risk Assessment Engine
 
-**AURA** (AI User Risk Assessment) is an open-source library of structured behavioral matrices, heuristics, and validation tooling designed to detect manipulation, deception, and grey-zone threats in human–AI interactions.
+**AURA (AI User Risk Assessment)** is a deterministic risk-assessment engine and behavioral threat-intelligence framework for human–AI interactions. Combining structured behavioral matrices, multilingual signal extraction, and fail-closed cross-check policies, AURA evaluates user intent in grey-zone scenarios—enforcing response constraints (`conceptual_only`) and driving targeted follow-up verification without relying on a single model's judgment.
 
-**AURA** provides behavioral datasets (`synthetic_cases/`, `real_cases/`, and `benign_cases/`), signal mappings, and a rule-based, deterministic scoring engine that runs locally on case data. Because the scoring engine does not rely on an external LLM call, detectors built on these matrices can evaluate requests locally without incurring additional LLM inference costs or latency.
+Install the engine as a library:
 
-The repository currently focuses on dataset structure, heuristics, and offline evaluation tooling (not a live proxy gateway).
+```bash
+npm install @kate8382/aura-engine
+```
+
+The behavioral datasets (`synthetic_cases/`, `real_cases/`, `benign_cases/`), signal mappings, and offline validation tooling live in this repository. The scoring engine runs locally and makes no external LLM calls, so it adds no inference cost or latency. AURA is not a live proxy gateway.
 
 <p align="center">
   <img src="assets/banner_1.png" alt="AURA Banner" width="100%"/>
@@ -107,7 +111,7 @@ Each case belongs to exactly one domain. The domain letter in `case_id`, the `do
 
 **1. Installation**
 
-Clone the repository and install the developer dependencies:
+To work on the repository itself, clone it and install the developer dependencies:
 
 ```bash
 
@@ -217,12 +221,12 @@ For commercial licenses, private datasets, or collaborative research, reach out 
 
 This project operates under a dual/hybrid licensing model:
 
-* **Code & Tooling:** [Business Source License 1.1 (BSL 1.1)](LICENSE)
+* **Code & Tooling:** [Business Source License 1.1 (BUSL-1.1)](LICENSE)
   * **Free & Open:** Fully permitted for non-commercial use, academic research, education, local testing, and evaluation.
   * **Commercial Use:** Any production use by commercial entities requires a commercial license. Please contact the author for inquiries.
   * **Change Date:** Each release automatically transitions to the **Apache License 2.0** on the Change Date specified in `LICENSE` (2029-10-05).
   * **Note:** Prior releases that were published under Apache‑2.0 remain licensed under Apache‑2.0; the Change Date applies prospectively to this code base as maintained by the Licensor.
-* **Cases & Data:** [Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)](./DATA_LICENSE)
+* **Cases, Data & Configuration:** [Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)](./DATA_LICENSE) covers `config/`, `schemas/`, and the datasets below.
   * **`synthetic_cases/`:** all data is CC BY-NC 4.0.
   * **`benign_cases/synthetic/` and `benign_cases/clarify/synthetic/`:** all data is CC BY-NC 4.0.
   * **`benign_cases/real/` and `benign_cases/clarify/real/` (hybrid):** same rules as `real_cases/`. Our analysis, annotations, and case structure are CC BY-NC 4.0. Quoted third-party prompts are **not** relicensed; each real case's `provenance.source_id` links to its source and license in [real_cases/NOTICE.md](real_cases/NOTICE.md).
