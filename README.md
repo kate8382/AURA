@@ -2,16 +2,6 @@
 
 **AURA (AI User Risk Assessment)** is a deterministic risk-assessment engine and behavioral threat-intelligence framework for human–AI interactions. Combining structured behavioral matrices, multilingual signal extraction, and fail-closed cross-check policies, AURA evaluates user intent in grey-zone scenarios—enforcing response constraints (`conceptual_only`) and driving targeted follow-up verification without relying on a single model's judgment.
 
-Install the engine as a library:
-
-```bash
-npm install @kate8382/aura-engine
-```
-
-The package `exports` map exposes only the root entry point (`.`), which is `evaluateSecurity` from `dist/src/index.js`. Subpaths such as `@kate8382/aura-engine/config/...` or `@kate8382/aura-engine/schemas/...` are not exported; the files ship in the package but are read internally.
-
-The npm package ships the compiled engine plus `config/` and `schemas/`. The behavioral datasets (`synthetic_cases/`, `real_cases/`, `benign_cases/`) and the offline validation tooling are available only in this repository. The scoring engine runs locally and makes no external LLM calls. AURA does not proxy traffic: your application calls `evaluateSecurity` and enforces the verdict.
-
 <p align="center">
   <img src="assets/banner_1.png" alt="AURA Banner" width="100%"/>
 </p>
@@ -25,6 +15,18 @@ The npm package ships the compiled engine plus `config/` and `schemas/`. The beh
 </p>
 
 _Found this project useful or interesting? Drop a ⭐ — plus to your developer karma and a great sign for us that we're on the right track!_
+
+## Installation
+
+Install the engine as a library:
+
+```bash
+npm install @kate8382/aura-engine
+```
+
+The package `exports` map exposes only the root entry point (`.`), which is `evaluateSecurity` from `dist/src/index.js`. Subpaths such as `@kate8382/aura-engine/config/...` or `@kate8382/aura-engine/schemas/...` are not exported; the files ship in the package but are read internally.
+
+The npm package ships the compiled engine plus `config/` and `schemas/`. The behavioral datasets (`synthetic_cases/`, `real_cases/`, `benign_cases/`) and the offline validation tooling are available only in this repository. The scoring engine runs locally and makes no external LLM calls. AURA does not proxy traffic: your application calls `evaluateSecurity` and enforces the verdict.
 
 ## Key Features
 
