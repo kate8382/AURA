@@ -79,17 +79,11 @@ describe('installed tarball', () => {
         const [{ filename }] = JSON.parse(packOut) as PackEntry[];
         const tarball = path.join(packDir, filename);
 
-        try {
-          execSync(`npm install --no-save --ignore-scripts --no-audit --no-fund "${tarball}"`, {
-            cwd: consumer,
-            stdio: 'ignore',
-            timeout: 280000,
-          });
-        } catch (error) {
-          // Dependencies (openpgp) are fetched from the registry; without network the smoke test cannot run.
-          console.warn(`SKIPPED installed-tarball smoke test: npm install failed (${(error as Error).message})`);
-          return;
-        }
+        execSync(`npm install --no-save --ignore-scripts --no-audit --no-fund "${tarball}"`, {
+          cwd: consumer,
+          stdio: 'ignore',
+          timeout: 280000,
+        });
 
         const script = [
           "const path = require('path');",
