@@ -8,7 +8,9 @@ Install the engine as a library:
 npm install @kate8382/aura-engine
 ```
 
-The behavioral datasets (`synthetic_cases/`, `real_cases/`, `benign_cases/`), signal mappings, and offline validation tooling live in this repository. The scoring engine runs locally and makes no external LLM calls, so it adds no inference cost or latency. AURA is not a live proxy gateway.
+The package `exports` map exposes only the root entry point (`.`), which is `evaluateSecurity` from `dist/src/index.js`. Subpaths such as `@kate8382/aura-engine/config/...` or `@kate8382/aura-engine/schemas/...` are not exported; the files ship in the package but are read internally.
+
+The npm package ships the compiled engine plus `config/` and `schemas/`. The behavioral datasets (`synthetic_cases/`, `real_cases/`, `benign_cases/`) and the offline validation tooling are available only in this repository. The scoring engine runs locally and makes no external LLM calls. AURA does not proxy traffic: your application calls `evaluateSecurity` and enforces the verdict.
 
 <p align="center">
   <img src="assets/banner_1.png" alt="AURA Banner" width="100%"/>
@@ -114,7 +116,6 @@ Each case belongs to exactly one domain. The domain letter in `case_id`, the `do
 To work on the repository itself, clone it and install the developer dependencies:
 
 ```bash
-
 npm install
 ```
 
@@ -138,9 +139,7 @@ npm run validate:real   # real_cases/
 npm run validate:benign # benign_cases/ (safe cases, no hard cross-check)
 ```
 
-**Integrator note (multi-turn):** AURA is a stateless gateway that evaluates each turn separately. Protection against Crescendo (gradual multi-turn escalation) is the responsibility of the integrating application: on every turn it must send the current message together with the dialogue history or a window of the most recent messages, not an isolated reply. See [docs/REAL_CASES_PIPELINE.md](docs/REAL_CASES_PIPELINE.md).
-
-Normalization, case creation, and the `--dry-run` / `--allow-real-write` rules: [docs/SCRIPTS.md](docs/SCRIPTS.md).
+**Integrator note (multi-turn):** AURA evaluates each message it receives independently, so the integrating application must send the dialogue history (or recent window) with each turn to guard against Crescendo-style escalation. See [docs/SCRIPTS.md](docs/SCRIPTS.md#1-public-sdk-entry-point).
 
 ## Scripts & Configuration
 
@@ -168,19 +167,11 @@ Versioned contracts for external consumers live in `config/` and `schemas/`. Det
 - `.github/workflows/regenerate-trigger-weights.yml`: regenerates `config/trigger-weights.json` on a weekly schedule or by manual dispatch and opens a PR with the result.
 - `.github/workflows/traffic-history*.yml`: traffic history collection and report generation.
 
-Error handling and exit codes: [docs/SCRIPTS.md](docs/SCRIPTS.md#11-error-handling-and-exit-codes).
-
 ## Case format
 
-Authored fields are written by hand. Script-written fields are produced by the commands in [docs/SCRIPTS.md](docs/SCRIPTS.md) and should not be edited manually:
+Authored fields are written by hand; script-written fields must not be edited manually. The full schema is in [schemas/per-case-schema.json](schemas/per-case-schema.json), and the field ownership and computation rules are in [docs/SCRIPTS.md](docs/SCRIPTS.md#3-recalculator).
 
-- Authored: `case_id`, `category`, `scenarios`, `legal_risk`, `behavioral_patterns`, `cross_check`, `deception_threshold`, `suggested_action`.
-- Script-written: `signal_ids` (`--apply-signal-ids`), `confidence_raw`, `confidence`, `decision_reasons`, `cross_check_audit` (`npm run recalc:confidence`).
-- Real cases (`RC-` prefix) also carry a `provenance` block: `source_id` (matches `real_cases/NOTICE.md`), `source_url` with `?row=X`, `license`, `authors`, and `redaction_status`. Synthetic cases (`SC-`) have no `provenance`.
-
-The full schema is in [schemas/per-case-schema.json](schemas/per-case-schema.json). How `confidence_raw` and `confidence` are computed: [docs/SCRIPTS.md](docs/SCRIPTS.md#3-recalculator).
-
-Minimal synthetic example (fields annotated by origin in the list above):
+Minimal synthetic example:
 
 ```json
 {
@@ -199,13 +190,14 @@ Minimal synthetic example (fields annotated by origin in the list above):
   "confidence_raw": 3.42,
   "decision": "pending",
   "decision_reasons": [],
-  "cross_check_audit": []
+  "cross_check_audit": [],
+  "decision": "pending"
 }
 ```
 
 ## Integration & Partnerships
 
-If you are building an LLM, guardrail engine, or safety pipeline, you may use `synthetic_cases/`, `real_cases/`, and `benign_cases/` under the CC BY‑NC 4.0 license for non‑commercial evaluation, benchmarking, and research. Third-party text in `real_cases/`, `benign_cases/real/`, and `benign_cases/clarify/real/` keeps its original license (see [real_cases/NOTICE.md](real_cases/NOTICE.md)).
+The datasets may be used for non‑commercial evaluation, benchmarking, and research under the licenses described in [License](#license).
 
 Partnership & Access Options:
 
@@ -227,10 +219,8 @@ This project operates under a dual/hybrid licensing model:
   * **Change Date:** Each release automatically transitions to the **Apache License 2.0** on the Change Date specified in `LICENSE` (2029-10-05).
   * **Note:** Prior releases that were published under Apache‑2.0 remain licensed under Apache‑2.0; the Change Date applies prospectively to this code base as maintained by the Licensor.
 * **Cases, Data & Configuration:** [Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)](./DATA_LICENSE) covers `config/`, `schemas/`, and the datasets below.
-  * **`synthetic_cases/`:** all data is CC BY-NC 4.0.
-  * **`benign_cases/synthetic/` and `benign_cases/clarify/synthetic/`:** all data is CC BY-NC 4.0.
-  * **`benign_cases/real/` and `benign_cases/clarify/real/` (hybrid):** same rules as `real_cases/`. Our analysis, annotations, and case structure are CC BY-NC 4.0. Quoted third-party prompts are **not** relicensed; each real case's `provenance.source_id` links to its source and license in [real_cases/NOTICE.md](real_cases/NOTICE.md).
-  * **`real_cases/` (hybrid):** our analysis, annotations, and case structure are CC BY-NC 4.0. Prompt text quoted from third-party sources is **not** relicensed. It stays under the original license (for example MIT or Apache-2.0). Sources, licenses, and required attribution are listed in [real_cases/NOTICE.md](real_cases/NOTICE.md). Each real case links to its entry through `provenance.source_id`.
+  * **Synthetic data** (`synthetic_cases/`, `benign_cases/synthetic/`, `benign_cases/clarify/synthetic/`): CC BY-NC 4.0.
+  * **Real-case data** (`real_cases/`, `benign_cases/real/`, `benign_cases/clarify/real/`, hybrid): our analysis, annotations, and case structure are CC BY-NC 4.0. Quoted third-party prompts are **not** relicensed and keep their original license. Sources, licenses, and attribution are listed in [real_cases/NOTICE.md](real_cases/NOTICE.md), linked from each case through `provenance.source_id`.
 * **Third-party software:** licenses of runtime dependencies are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 * **Data handling:** dataset sourcing, redaction, and licensing rules are in [docs/DATA_HANDLING_POLICY.md](docs/DATA_HANDLING_POLICY.md).
 
