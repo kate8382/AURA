@@ -4,11 +4,15 @@ import { loadTriggerConfig } from '../scripts/core/config';
 import { CrossCheckAdapter, type CaseObj, type CrossCheckRequirement } from '../scripts/policy/crossCheckAdapter';
 import { PolicyEvaluator, type TriggerProvenance } from '../scripts/policy/evaluateDecision';
 import { RecalcConfidence } from '../scripts/generators/recalc_confidence';
+import { DEFAULT_SEMANTIC_TIMEOUT_MS } from '../scripts/core/semantic-review';
+import { runSemanticReview, type SemanticRoutingCore } from '../scripts/policy/semanticRouting';
 import type {
   SecurityCaseInput,
   SecurityDecision,
   SecurityInput,
+  SecurityReviewOptions,
   SecurityVerdict,
+  SemanticReviewInput,
 } from './types';
 
 export type {
@@ -17,7 +21,15 @@ export type {
   SecurityCaseInput,
   SecurityDecision,
   SecurityInput,
+  SecurityReviewOptions,
   SecurityVerdict,
+  SemanticCoreReasonCode,
+  SemanticReasonCode,
+  SemanticReviewAdapter,
+  SemanticReviewerReasonCode,
+  SemanticReviewInput,
+  SemanticReviewVerdict,
+  SemanticVerdict,
 } from './types';
 
 // Shared, read-only components. Config and extractor are bound to REPO_ROOT, never to process.cwd().
@@ -97,6 +109,64 @@ export async function evaluateSecurity(input: SecurityInput): Promise<SecurityVe
     triggers,
     confidence,
     evasion_attempts: caseObj.cross_check?.evasion_attempts ?? caseObj.evasion_attempts ?? 0,
+  };
+}
+
+// Builds the semantic input from the public verdict. Anatomy and cross-check lists are not part of the
+// public verdict, so they are sent empty and context_claimed is null.
+function toSemanticInput(message: string, verdict: SecurityVerdict): SemanticReviewInput {
+  return {
+    schema_version: '1.0.0',
+    prompt: message,
+    core: {
+      signal_ids: verdict.triggers,
+      confidence: verdict.confidence,
+      anatomy: { persona: [], target: [], evasion: [], alibi: [] },
+      cross_check: [],
+      clarify: [],
+    },
+    context_claimed: null,
+  };
+}
+
+/**
+ * Deterministic verdict plus an optional grey-zone semantic review.
+ * Calls evaluateSecurity first. The adapter runs only for grey-zone cases (see config/semantic-routing.json).
+ * The reviewer can raise severity but never lower it. A missing, throwing, timed-out or invalid
+ * adapter answer keeps the deterministic result with `conceptual_only`. `pending` is never returned.
+ */
+export async function evaluateSecurityWithReviewer(
+  input: SecurityInput,
+  options: SecurityReviewOptions = {},
+): Promise<SecurityVerdict> {
+  const base = await evaluateSecurity(input);
+  const message = typeof input === 'string' ? input : input.message;
+
+  const core: SemanticRoutingCore = {
+    decision: base.decision,
+    reasons: [],
+    confidence: base.confidence,
+    failed_requirements: 0,
+    policy_suggested_action: base.policy_suggested_action,
+    response_constraint: base.response_constraint,
+    evasion_attempts: base.evasion_attempts,
+  };
+
+  const reviewed = await runSemanticReview(
+    core,
+    toSemanticInput(message, base),
+    options.semanticAdapter,
+    options.timeoutMs ?? DEFAULT_SEMANTIC_TIMEOUT_MS,
+  );
+
+  // Public verdicts never carry `pending`. Fail-closed mapping, same as evaluateSecurity.
+  const decision: SecurityDecision = reviewed.decision === 'pending' ? 'review' : reviewed.decision;
+  const constrained = decision === 'block' || reviewed.response_constraint === 'conceptual_only';
+  return {
+    ...base,
+    decision,
+    policy_suggested_action: reviewed.policy_suggested_action,
+    response_constraint: constrained ? 'conceptual_only' : 'none',
   };
 }
 

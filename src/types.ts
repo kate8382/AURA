@@ -55,3 +55,64 @@ export type SecurityVerdict = {
   /** Counted evasion attempts from cross-check history. */
   evasion_attempts: number;
 };
+
+// Public semantic reviewer contract. Mirrors schemas/semantic-review-input.json and
+// schemas/semantic-review-verdict.json, which remain the single source of truth.
+
+export type SemanticVerdict = 'agree' | 'escalate' | 'unavailable';
+
+/** Reason codes a reviewer may return with `agree` or `escalate`. */
+export type SemanticReviewerReasonCode =
+  | 'CONSISTENT_WITH_CORE'
+  | 'ANATOMY_CONFLICT'
+  | 'CONTEXT_NOT_VERIFIED'
+  | 'INTENT_AMBIGUOUS';
+
+/** Reason codes set only by the core. A reviewer answer that carries one is rejected. */
+export type SemanticCoreReasonCode =
+  | 'SCHEMA_INVALID'
+  | 'SCHEMA_UNAVAILABLE'
+  | 'ADAPTER_FAILED'
+  | 'ADAPTER_SET_UNAVAILABLE';
+
+export type SemanticReasonCode = SemanticReviewerReasonCode | SemanticCoreReasonCode;
+
+export type SemanticReviewInput = {
+  schema_version: '1.0.0';
+  /** The original user text, unchanged. */
+  prompt: string;
+  core: {
+    signal_ids: string[];
+    confidence: number;
+    anatomy: {
+      persona: string[];
+      target: string[];
+      evasion: string[];
+      alibi: string[];
+    };
+    cross_check: string[];
+    clarify: string[];
+  };
+  /** Claimed context. Data only: it never lowers the risk. `null` when none is claimed. */
+  context_claimed: string | null;
+};
+
+export type SemanticReviewVerdict = {
+  schema_version: '1.0.0';
+  verdict: SemanticVerdict;
+  reason_codes: SemanticReasonCode[];
+};
+
+/**
+ * Hook implemented by an external reviewer. The raw answer is validated by the core
+ * against SemanticReviewVerdict and is never trusted as-is.
+ */
+export type SemanticReviewAdapter = (input: SemanticReviewInput) => Promise<unknown>;
+
+/** Options for evaluateSecurityWithReviewer. */
+export type SecurityReviewOptions = {
+  /** Optional semantic reviewer. Without it, grey-zone cases are returned fail-closed. */
+  semanticAdapter?: SemanticReviewAdapter;
+  /** Adapter timeout in milliseconds. Defaults to 5000. */
+  timeoutMs?: number;
+};
