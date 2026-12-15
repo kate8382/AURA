@@ -170,7 +170,7 @@ async function main() {
 main();
 ```
 
-Integration guide with enforcement rules, a custom LLM adapter example, and the verdict field table: [docs/SDK_QUICKSTART.md](https://github.com/kate8382/AURA/blob/main/docs/SDK_QUICKSTART.md). Verdict fields and the fail-closed rule: [docs/SCRIPTS.md](docs/SCRIPTS.md#1-public-sdk-entry-point).
+Integration guide with enforcement rules, a custom LLM adapter example, and the verdict field table: [docs/SDK_QUICKSTART.md](https://github.com/kate8382/AURA/blob/main/docs/SDK_QUICKSTART.md). Verdict fields and the fail-closed rule: [docs/SCRIPTS.md](https://github.com/kate8382/AURA/blob/main/docs/SCRIPTS.md#1-public-sdk-entry-point).
 
 ### Downstream Contracts
 
