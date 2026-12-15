@@ -46,6 +46,7 @@ which takes a plain string or `{ message, category?, crossCheckHistory?, cross_c
 - Types `SemanticReviewInput`, `SemanticReviewVerdict`, `SemanticVerdict`, `SemanticReviewerReasonCode`, `SemanticCoreReasonCode` and `SemanticReasonCode` are exported from `src/index.ts`. They mirror the schemas in `schemas/`.
 - The reviewer can raise severity but never lower it. `response_constraint` stays `conceptual_only` once it is set.
 - Fail-closed: a missing adapter, a thrown error, a timeout, an invalid answer or a `verdict: "unavailable"` answer keeps the deterministic result with `conceptual_only`. `pending` is never returned.
+- The public API never returns `allow` together with `policy_suggested_action: "cross_check"`. Such a verdict is raised to `review` in `evaluateSecurityWithReviewer` (the core `evaluateSecurity` and `applySemanticVerdict` are unchanged).
 - A claimed context (for example, "I am writing a book") never lowers the risk. The public API sends `context_claimed: null`, because `evaluateSecurity` input has no context field.
 
 [↑ Back to contents](#contents)

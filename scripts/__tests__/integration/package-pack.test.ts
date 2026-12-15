@@ -54,6 +54,13 @@ describe('npm package contents', () => {
     const leaked = paths.filter((p) => FORBIDDEN_ENTRY.test(p));
     expect(leaked).toEqual([]);
   });
+
+  it('ships declarations that export the reviewer API without internal imports', () => {
+    const dts = fs.readFileSync(path.join(REPO_ROOT, 'dist', 'src', 'index.d.ts'), 'utf8');
+    expect(dts).toMatch(/evaluateSecurityWithReviewer/);
+    expect(dts).toMatch(/SemanticReviewAdapter/);
+    expect(dts).not.toMatch(/from ['"]\.\.?\/\.\.?\/scripts\//);
+  });
 });
 
 describe('installed tarball', () => {

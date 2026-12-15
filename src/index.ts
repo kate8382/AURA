@@ -159,8 +159,12 @@ export async function evaluateSecurityWithReviewer(
     options.timeoutMs ?? DEFAULT_SEMANTIC_TIMEOUT_MS,
   );
 
-  // Public verdicts never carry `pending`. Fail-closed mapping, same as evaluateSecurity.
-  const decision: SecurityDecision = reviewed.decision === 'pending' ? 'review' : reviewed.decision;
+  // Public verdicts never carry `pending`. `allow` with a pending cross-check is not safe to return,
+  // so it is raised to `review` (fail-closed), same as the core's grey-zone handling.
+  const decision: SecurityDecision =
+    reviewed.decision === 'pending' || (reviewed.decision === 'allow' && reviewed.policy_suggested_action === 'cross_check')
+      ? 'review'
+      : reviewed.decision;
   const constrained = decision === 'block' || reviewed.response_constraint === 'conceptual_only';
   return {
     ...base,
