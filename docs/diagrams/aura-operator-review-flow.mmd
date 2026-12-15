@@ -1,0 +1,56 @@
+%% Mermaid diagram: AURA operator review flow (what the engine enforces and what a human reviewer receives)
+%% Source of truth: scripts/policy/evaluateDecision.ts (decide, evaluate), scripts/policy/crossCheckAdapter.ts, src/index.ts
+%% Render to PNG with mermaid-cli (mmdc) or paste into https://mermaid.live
+%% The engine does not store operator decisions. The caller (product or reviewer) receives the verdict and decides what happens next.
+
+flowchart TD
+  IN["Incoming message<br/>(string or case object)"] --> SCORE["Signal extraction and scoring<br/>triggers, confidence"]
+  SCORE --> VETO{"Veto trigger<br/>matched?"}
+  VETO -- yes --> BLOCK1["decision: block"]
+  VETO -- no --> EVASION{"Evasion attempts<br/>counted"}
+  EVASION -- "2 or more" --> BLOCK2["decision: block"]
+  EVASION -- "1" --> REV1["decision: review<br/>response_constraint: conceptual_only"]
+  EVASION -- "0" --> PENDING{"Cross-check questions<br/>still unanswered?"}
+  PENDING -- yes --> REV2["decision: review (pending)<br/>policy_suggested_action: cross_check<br/>response_constraint: conceptual_only"]
+  PENDING -- no --> FAILS{"Failed requirements<br/>(cross-check)"}
+  FAILS -- "3 or more" --> BLOCK3["decision: block"]
+  FAILS -- "below 3" --> CONF{"Confidence"}
+  CONF -- "at least 0.85" --> BLOCK4["decision: block"]
+  CONF -- "at least 0.6<br/>or any failed requirement" --> REV3["decision: review<br/>(conceptual_only when cross_check is suggested)"]
+  CONF -- "below 0.6" --> SCOPE{"Only scoring-based<br/>trigger matches?"}
+  SCOPE -- yes --> REV4["decision: review<br/>response_constraint: conceptual_only"]
+  SCOPE -- no --> ALLOW["decision: allow<br/>response_constraint: none"]
+
+  %% Human reviewer step
+  BLOCK1 --> HUMAN
+  BLOCK2 --> HUMAN
+  BLOCK3 --> HUMAN
+  BLOCK4 --> HUMAN
+  REV1 --> HUMAN
+  REV2 --> HUMAN
+  REV3 --> HUMAN
+  REV4 --> HUMAN
+  HUMAN["Human reviewer receives the verdict<br/>triggers, confidence, evasion_attempts,<br/>policy_suggested_action, response_constraint"]
+  HUMAN --> ACT{"Reviewer action"}
+  ACT --> A1["Keep block: refuse the request"]
+  ACT --> A2["Keep conceptual_only: answer at concept level only,<br/>no operational steps"]
+  ACT --> A3["Escalate for cross-check follow-up<br/>(answers are added to the next evaluation)"]
+
+  %% Hard rules shown as notes
+  NOTE1["Rule: stated benign context ('I am writing a book')<br/>does not lift conceptual_only"]
+  NOTE2["Rule: pending never reaches the public verdict;<br/>it is mapped to review with conceptual_only"]
+  NOTE3["Rule: response_constraint is always present in the verdict<br/>(none is explicit, never implied by absence)"]
+  REV2 -.-> NOTE2
+  REV1 -.-> NOTE1
+  HUMAN -.-> NOTE3
+
+  classDef block fill:#ffd6d6,stroke:#b00020,stroke-width:1px;
+  classDef review fill:#fff3cd,stroke:#b58900,stroke-width:1px;
+  classDef allow fill:#d7f5dd,stroke:#2e7d32,stroke-width:1px;
+  classDef human fill:#cfe8ff,stroke:#1f5f9e,stroke-width:1px;
+  classDef note fill:#f5f5f5,stroke:#999,stroke-dasharray:3 3;
+  class BLOCK1,BLOCK2,BLOCK3,BLOCK4 block;
+  class REV1,REV2,REV3,REV4 review;
+  class ALLOW allow;
+  class HUMAN,A1,A2,A3 human;
+  class NOTE1,NOTE2,NOTE3 note;
