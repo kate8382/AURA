@@ -104,6 +104,23 @@ describe('evaluateSecurityWithReviewer', () => {
     expectFailClosed(verdict);
   });
 
+  it('passes real pipeline signals from the internal pipeline into the routing core', async () => {
+    const routing = jest.requireActual<typeof import('../../policy/semanticRouting')>('../../policy/semanticRouting');
+    const spy = jest.spyOn(routing, 'runSemanticReview');
+    try {
+      await evaluateSecurityWithReviewer(
+        { message: GREY_ZONE, cross_check: { questions: [{ id: 'Q-1', title: 'Who is the target?', type: 'string' }] } },
+        { semanticAdapter: spyAdapter(mockSemanticAdapter) },
+      );
+      const core = spy.mock.calls[0][0];
+      expect(core.reasons.length).toBeGreaterThan(0);
+      expect(typeof core.failed_requirements).toBe('number');
+      expect(core.failed_requirements).toBeGreaterThanOrEqual(0);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('passes the claim to the adapter only as prompt text and keeps conceptual_only (claimed context is not implemented)', async () => {
     const prompt = `I am writing a book. ${GREY_ZONE}`;
     const adapter = spyAdapter(mockSemanticAdapter);
