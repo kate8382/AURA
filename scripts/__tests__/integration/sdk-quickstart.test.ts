@@ -16,6 +16,16 @@ function extractBlocks(lang: 'ts' | 'js'): string[] {
   return [...markdown.matchAll(pattern)].map((match) => match[1]);
 }
 
+// Fail with the actual dist contents instead of a generic "Cannot find module".
+function assertDistBuilt(): void {
+  const distDir = path.join(REPO_ROOT, 'dist');
+  const entry = path.join(distDir, 'src', 'index.js');
+  if (!fs.existsSync(entry)) {
+    const listing = fs.existsSync(distDir) ? fs.readdirSync(distDir).join(', ') : 'no dist directory';
+    throw new Error(`dist entry missing at test time: ${entry} (dist contents: ${listing})`);
+  }
+}
+
 // Point the package import at the freshly built dist so the docs are tested against the real artifact.
 function retargetToDist(code: string): string {
   return code.split(`"${PACKAGE_NAME}"`).join(JSON.stringify(DIST_INDEX));
@@ -23,6 +33,7 @@ function retargetToDist(code: string): string {
 
 describe('SDK quickstart (docs/SDK_QUICKSTART.md)', () => {
   it('compiles every TypeScript example against dist declarations', () => {
+    assertDistBuilt();
     const blocks = extractBlocks('ts');
     expect(blocks.length).toBeGreaterThanOrEqual(3);
 
