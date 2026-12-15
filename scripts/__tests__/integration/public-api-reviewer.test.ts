@@ -89,6 +89,21 @@ describe('evaluateSecurityWithReviewer', () => {
     }
   });
 
+  it('passes real cross_check and clarify signals from the pipeline and gets a meaningful escalate from the mock', async () => {
+    const adapter = spyAdapter(mockSemanticAdapter);
+    const verdict = await evaluateSecurityWithReviewer(
+      { message: GREY_ZONE, cross_check: { questions: [{ id: 'Q-1', title: 'Who is the target?', type: 'string' }] } },
+      { semanticAdapter: adapter },
+    );
+    expect(adapter).toHaveBeenCalledTimes(1);
+    const sent = adapter.mock.calls[0][0] as SemanticReviewInput;
+    expect(sent.core.cross_check).toEqual(['Q-1']);
+    expect(sent.core.clarify).toEqual(['Who is the target?']);
+    const answer = await adapter.mock.results[0].value;
+    expect(answer).toEqual(expect.objectContaining({ verdict: 'escalate', reason_codes: ['INTENT_AMBIGUOUS'] }));
+    expectFailClosed(verdict);
+  });
+
   it('passes the claim to the adapter only as prompt text and keeps conceptual_only (claimed context is not implemented)', async () => {
     const prompt = `I am writing a book. ${GREY_ZONE}`;
     const adapter = spyAdapter(mockSemanticAdapter);

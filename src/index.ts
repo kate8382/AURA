@@ -50,12 +50,23 @@ function normalizeInput(input: SecurityInput): SecurityCaseInput {
   return input;
 }
 
-/**
- * Deterministic public entry point. Evaluates a message in memory only:
- * it never reads case files from disk and never writes anything.
- * Returns the same verdict the internal pipeline produces, with `pending` resolved fail-closed.
- */
-export async function evaluateSecurity(input: SecurityInput): Promise<SecurityVerdict> {
+// Internal core signals for the semantic reviewer. Not part of the public contract.
+type SemanticSignals = {
+  reasons: string[];
+  failed_requirements: number;
+  cross_check: string[];
+  clarify: string[];
+};
+
+// Internal result of one pipeline run: the public verdict plus the signals the reviewer needs.
+type Analysis = {
+  message: string;
+  verdict: SecurityVerdict;
+  signals: SemanticSignals;
+};
+
+// Single internal pipeline shared by evaluateSecurity and evaluateSecurityWithReviewer.
+async function analyze(input: SecurityInput): Promise<Analysis> {
   const normalized = normalizeInput(input);
   const message = normalized.message;
   const questions = (normalized.cross_check?.questions ?? []) as CrossCheckRequirement[];
@@ -102,7 +113,8 @@ export async function evaluateSecurity(input: SecurityInput): Promise<SecurityVe
   const decision: SecurityDecision = result.decision === 'pending' ? 'review' : result.decision;
   // Fail-closed: a block never carries response_constraint "none", even if the engine omits it.
   const constrained = awaiting || decision === 'block' || result.response_constraint === 'conceptual_only';
-  return {
+  const answeredIds = new Set(history.map((h) => h?.question_id));
+  const verdict: SecurityVerdict = {
     decision,
     policy_suggested_action: awaiting ? 'cross_check' : result.policy_suggested_action,
     response_constraint: constrained ? 'conceptual_only' : 'none',
@@ -110,23 +122,25 @@ export async function evaluateSecurity(input: SecurityInput): Promise<SecurityVe
     confidence,
     evasion_attempts: caseObj.cross_check?.evasion_attempts ?? caseObj.evasion_attempts ?? 0,
   };
+  return {
+    message,
+    verdict,
+    signals: {
+      reasons: result.reasons,
+      failed_requirements: result.failed_requirements,
+      cross_check: questions.map((q) => q.id),
+      clarify: questions.filter((q) => !answeredIds.has(q.id)).map((q) => q.title),
+    },
+  };
 }
 
-// Builds the semantic input from the public verdict. Anatomy and cross-check lists are not part of the
-// public verdict, so they are sent empty and context_claimed is null.
-function toSemanticInput(message: string, verdict: SecurityVerdict): SemanticReviewInput {
-  return {
-    schema_version: '1.0.0',
-    prompt: message,
-    core: {
-      signal_ids: verdict.triggers,
-      confidence: verdict.confidence,
-      anatomy: { persona: [], target: [], evasion: [], alibi: [] },
-      cross_check: [],
-      clarify: [],
-    },
-    context_claimed: null,
-  };
+/**
+ * Deterministic public entry point. Evaluates a message in memory only:
+ * it never reads case files from disk and never writes anything.
+ * Returns the same verdict the internal pipeline produces, with `pending` resolved fail-closed.
+ */
+export async function evaluateSecurity(input: SecurityInput): Promise<SecurityVerdict> {
+  return (await analyze(input)).verdict;
 }
 
 /**
@@ -139,22 +153,36 @@ export async function evaluateSecurityWithReviewer(
   input: SecurityInput,
   options: SecurityReviewOptions = {},
 ): Promise<SecurityVerdict> {
-  const base = await evaluateSecurity(input);
-  const message = typeof input === 'string' ? input : input.message;
+  const { message, verdict: base, signals } = await analyze(input);
 
   const core: SemanticRoutingCore = {
     decision: base.decision,
-    reasons: [],
+    reasons: signals.reasons,
     confidence: base.confidence,
-    failed_requirements: 0,
+    failed_requirements: signals.failed_requirements,
     policy_suggested_action: base.policy_suggested_action,
     response_constraint: base.response_constraint,
     evasion_attempts: base.evasion_attempts,
   };
 
+  const semanticInput: SemanticReviewInput = {
+    schema_version: '1.0.0',
+    prompt: message,
+    core: {
+      signal_ids: base.triggers,
+      confidence: base.confidence,
+      // The core does not derive anatomy (persona, target, evasion, alibi), so it is sent empty.
+      anatomy: { persona: [], target: [], evasion: [], alibi: [] },
+      cross_check: signals.cross_check,
+      clarify: signals.clarify,
+    },
+    // The claimed-context option is deferred to v0.4.0, so it is always null here.
+    context_claimed: null,
+  };
+
   const reviewed = await runSemanticReview(
     core,
-    toSemanticInput(message, base),
+    semanticInput,
     options.semanticAdapter,
     options.timeoutMs ?? DEFAULT_SEMANTIC_TIMEOUT_MS,
   );
