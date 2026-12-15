@@ -1,4 +1,4 @@
-import { execFileSync, execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -22,10 +22,6 @@ function retargetToDist(code: string): string {
 }
 
 describe('SDK quickstart (docs/SDK_QUICKSTART.md)', () => {
-  beforeAll(() => {
-    execSync('npm run build', { cwd: REPO_ROOT, stdio: 'ignore' });
-  }, 180000);
-
   it('compiles every TypeScript example against dist declarations', () => {
     const blocks = extractBlocks('ts');
     expect(blocks.length).toBeGreaterThanOrEqual(3);

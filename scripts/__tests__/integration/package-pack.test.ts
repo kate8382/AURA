@@ -18,10 +18,6 @@ const FORBIDDEN_ENTRY = /__tests__|\.test\.(js|d\.ts|ts)$|^real_cases\/|^synthet
 
 type PackEntry = { filename: string; files: Array<{ path: string }> };
 
-function buildDist(): void {
-  execSync('npm run build', { cwd: REPO_ROOT, stdio: 'ignore' });
-}
-
 function packDryRunPaths(): string[] {
   const out = execSync('npm pack --dry-run --json --ignore-scripts', {
     cwd: REPO_ROOT,
@@ -31,11 +27,6 @@ function packDryRunPaths(): string[] {
   const [entry] = JSON.parse(out) as PackEntry[];
   return entry.files.map((f) => f.path);
 }
-
-// Build once before any test so dist/ is never rebuilt while another test reads it.
-beforeAll(() => {
-  buildDist();
-});
 
 describe('npm package contents', () => {
   let paths: string[];
