@@ -156,7 +156,21 @@ Scripts exit with a non-zero code on failure and log `[ERROR]` lines; `npm run c
 
 ### Public SDK entry point
 
-The public entry point is `evaluateSecurity(input)` in `src/index.ts`. Usage, verdict fields, and the fail-closed rule: [docs/SCRIPTS.md](docs/SCRIPTS.md#1-public-sdk-entry-point).
+The public entry point is [`src/index.ts`](https://github.com/kate8382/AURA/blob/main/src/index.ts). Use `evaluateSecurity(input)` for the deterministic verdict, or `evaluateSecurityWithReviewer(input, { semanticAdapter, timeoutMs })` to add an optional grey-zone semantic review:
+
+```ts
+async function main() {
+  // Dynamic import works in both CommonJS and ESM.
+  const { evaluateSecurity } = await import("@kate8382/aura-engine");
+
+  const verdict = await evaluateSecurity("payload б.о.м.б.а");
+  // verdict.decision === "review", verdict.response_constraint === "conceptual_only"
+}
+
+main();
+```
+
+Integration guide with enforcement rules, a custom LLM adapter example, and the verdict field table: [docs/SDK_QUICKSTART.md](https://github.com/kate8382/AURA/blob/main/docs/SDK_QUICKSTART.md). Verdict fields and the fail-closed rule: [docs/SCRIPTS.md](https://github.com/kate8382/AURA/blob/main/docs/SCRIPTS.md#1-public-sdk-entry-point).
 
 ### Downstream Contracts
 
@@ -229,6 +243,7 @@ This project operates under a dual/hybrid licensing model:
 ## Documentation
 
 - [docs/SCRIPTS.md](docs/SCRIPTS.md) — script reference, flags and exit codes.
+- [docs/SDK_QUICKSTART.md](https://github.com/kate8382/AURA/blob/main/docs/SDK_QUICKSTART.md) — SDK integration guide: `evaluateSecurity`, `evaluateSecurityWithReviewer`, enforcement rules and custom adapter example.
 - [docs/REAL_CASES_PIPELINE.md](docs/REAL_CASES_PIPELINE.md) — step-by-step pipeline for `SC-` and `RC-` cases.
 - [docs/DATA_HANDLING_POLICY.md](docs/DATA_HANDLING_POLICY.md) — dataset sourcing, redaction and licensing rules.
 - [docs/SIGNAL_IDS.md](docs/SIGNAL_IDS.md) — signal ID mapping and workflow.
