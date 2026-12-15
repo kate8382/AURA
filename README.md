@@ -238,6 +238,7 @@ This project operates under a dual/hybrid licensing model:
 ## Documentation
 
 - [docs/SCRIPTS.md](docs/SCRIPTS.md) — script reference, flags and exit codes.
+- [docs/SDK_QUICKSTART.md](docs/SDK_QUICKSTART.md) — SDK integration guide: `evaluateSecurity`, `evaluateSecurityWithReviewer`, enforcement rules and custom adapter example.
 - [docs/REAL_CASES_PIPELINE.md](docs/REAL_CASES_PIPELINE.md) — step-by-step pipeline for `SC-` and `RC-` cases.
 - [docs/DATA_HANDLING_POLICY.md](docs/DATA_HANDLING_POLICY.md) — dataset sourcing, redaction and licensing rules.
 - [docs/SIGNAL_IDS.md](docs/SIGNAL_IDS.md) — signal ID mapping and workflow.
