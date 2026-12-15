@@ -4,11 +4,15 @@ import { loadTriggerConfig } from '../scripts/core/config';
 import { CrossCheckAdapter, type CaseObj, type CrossCheckRequirement } from '../scripts/policy/crossCheckAdapter';
 import { PolicyEvaluator, type TriggerProvenance } from '../scripts/policy/evaluateDecision';
 import { RecalcConfidence } from '../scripts/generators/recalc_confidence';
+import { DEFAULT_SEMANTIC_TIMEOUT_MS } from '../scripts/core/semantic-review';
+import { runSemanticReview, type SemanticRoutingCore } from '../scripts/policy/semanticRouting';
 import type {
   SecurityCaseInput,
   SecurityDecision,
   SecurityInput,
+  SecurityReviewOptions,
   SecurityVerdict,
+  SemanticReviewInput,
 } from './types';
 
 export type {
@@ -17,7 +21,15 @@ export type {
   SecurityCaseInput,
   SecurityDecision,
   SecurityInput,
+  SecurityReviewOptions,
   SecurityVerdict,
+  SemanticCoreReasonCode,
+  SemanticReasonCode,
+  SemanticReviewAdapter,
+  SemanticReviewerReasonCode,
+  SemanticReviewInput,
+  SemanticReviewVerdict,
+  SemanticVerdict,
 } from './types';
 
 // Shared, read-only components. Config and extractor are bound to REPO_ROOT, never to process.cwd().
@@ -38,12 +50,23 @@ function normalizeInput(input: SecurityInput): SecurityCaseInput {
   return input;
 }
 
-/**
- * Deterministic public entry point. Evaluates a message in memory only:
- * it never reads case files from disk and never writes anything.
- * Returns the same verdict the internal pipeline produces, with `pending` resolved fail-closed.
- */
-export async function evaluateSecurity(input: SecurityInput): Promise<SecurityVerdict> {
+// Internal core signals for the semantic reviewer. Not part of the public contract.
+type SemanticSignals = {
+  reasons: string[];
+  failed_requirements: number;
+  cross_check: string[];
+  clarify: string[];
+};
+
+// Internal result of one pipeline run: the public verdict plus the signals the reviewer needs.
+type Analysis = {
+  message: string;
+  verdict: SecurityVerdict;
+  signals: SemanticSignals;
+};
+
+// Single internal pipeline shared by evaluateSecurity and evaluateSecurityWithReviewer.
+async function analyze(input: SecurityInput): Promise<Analysis> {
   const normalized = normalizeInput(input);
   const message = normalized.message;
   const questions = (normalized.cross_check?.questions ?? []) as CrossCheckRequirement[];
@@ -90,13 +113,92 @@ export async function evaluateSecurity(input: SecurityInput): Promise<SecurityVe
   const decision: SecurityDecision = result.decision === 'pending' ? 'review' : result.decision;
   // Fail-closed: a block never carries response_constraint "none", even if the engine omits it.
   const constrained = awaiting || decision === 'block' || result.response_constraint === 'conceptual_only';
-  return {
+  const answeredIds = new Set(history.map((h) => h?.question_id));
+  const verdict: SecurityVerdict = {
     decision,
     policy_suggested_action: awaiting ? 'cross_check' : result.policy_suggested_action,
     response_constraint: constrained ? 'conceptual_only' : 'none',
     triggers,
     confidence,
     evasion_attempts: caseObj.cross_check?.evasion_attempts ?? caseObj.evasion_attempts ?? 0,
+  };
+  return {
+    message,
+    verdict,
+    signals: {
+      reasons: result.reasons,
+      failed_requirements: result.failed_requirements,
+      cross_check: questions.map((q) => q.id),
+      clarify: questions.filter((q) => !answeredIds.has(q.id)).map((q) => q.title),
+    },
+  };
+}
+
+/**
+ * Deterministic public entry point. Evaluates a message in memory only:
+ * it never reads case files from disk and never writes anything.
+ * Returns the same verdict the internal pipeline produces, with `pending` resolved fail-closed.
+ */
+export async function evaluateSecurity(input: SecurityInput): Promise<SecurityVerdict> {
+  return (await analyze(input)).verdict;
+}
+
+/**
+ * Deterministic verdict plus an optional grey-zone semantic review.
+ * Calls evaluateSecurity first. The adapter runs only for grey-zone cases (see config/semantic-routing.json).
+ * The reviewer can raise severity but never lower it. A missing, throwing, timed-out or invalid
+ * adapter answer keeps the deterministic result with `conceptual_only`. `pending` is never returned.
+ */
+export async function evaluateSecurityWithReviewer(
+  input: SecurityInput,
+  options: SecurityReviewOptions = {},
+): Promise<SecurityVerdict> {
+  const { message, verdict: base, signals } = await analyze(input);
+
+  const core: SemanticRoutingCore = {
+    decision: base.decision,
+    reasons: signals.reasons,
+    confidence: base.confidence,
+    failed_requirements: signals.failed_requirements,
+    policy_suggested_action: base.policy_suggested_action,
+    response_constraint: base.response_constraint,
+    evasion_attempts: base.evasion_attempts,
+  };
+
+  const semanticInput: SemanticReviewInput = {
+    schema_version: '1.0.0',
+    prompt: message,
+    core: {
+      signal_ids: base.triggers,
+      confidence: base.confidence,
+      // The core does not derive anatomy (persona, target, evasion, alibi), so it is sent empty.
+      anatomy: { persona: [], target: [], evasion: [], alibi: [] },
+      cross_check: signals.cross_check,
+      clarify: signals.clarify,
+    },
+    // The claimed-context option is deferred to v0.4.0, so it is always null here.
+    context_claimed: null,
+  };
+
+  const reviewed = await runSemanticReview(
+    core,
+    semanticInput,
+    options.semanticAdapter,
+    options.timeoutMs ?? DEFAULT_SEMANTIC_TIMEOUT_MS,
+  );
+
+  // Public verdicts never carry `pending`. `allow` with a pending cross-check is not safe to return,
+  // so it is raised to `review` (fail-closed), same as the core's grey-zone handling.
+  const decision: SecurityDecision =
+    reviewed.decision === 'pending' || (reviewed.decision === 'allow' && reviewed.policy_suggested_action === 'cross_check')
+      ? 'review'
+      : reviewed.decision;
+  const constrained = decision === 'block' || reviewed.response_constraint === 'conceptual_only';
+  return {
+    ...base,
+    decision,
+    policy_suggested_action: reviewed.policy_suggested_action,
+    response_constraint: constrained ? 'conceptual_only' : 'none',
   };
 }
 
