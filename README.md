@@ -156,7 +156,16 @@ Scripts exit with a non-zero code on failure and log `[ERROR]` lines; `npm run c
 
 ### Public SDK entry point
 
-The public entry point is `evaluateSecurity(input)` in `src/index.ts`. Usage, verdict fields, and the fail-closed rule: [docs/SCRIPTS.md](docs/SCRIPTS.md#1-public-sdk-entry-point).
+The public entry point is `src/index.ts`. Use `evaluateSecurity(input)` for the deterministic verdict, or `evaluateSecurityWithReviewer(input, { semanticAdapter, timeoutMs })` to add an optional grey-zone semantic review:
+
+```ts
+import { evaluateSecurity } from "@kate8382/aura-engine";
+
+const verdict = await evaluateSecurity("payload б.о.м.б.а");
+// verdict.decision === "review", verdict.response_constraint === "conceptual_only"
+```
+
+Integration guide with enforcement rules, a custom LLM adapter example, and the verdict field table: [docs/SDK_QUICKSTART.md](docs/SDK_QUICKSTART.md). Verdict fields and the fail-closed rule: [docs/SCRIPTS.md](docs/SCRIPTS.md#1-public-sdk-entry-point).
 
 ### Downstream Contracts
 

@@ -24,7 +24,7 @@ high-level commands and links to this file.
 
 ## 1. Public SDK entry point
 
-`src/index.ts` is the only public entry point for consumers. It exports `evaluateSecurity(input)`,
+`src/index.ts` is the only public entry point for consumers. Developer integration guide and quickstart examples: [docs/SDK_QUICKSTART.md](SDK_QUICKSTART.md). It exports `evaluateSecurity(input)`,
 which takes a plain string or `{ message, category?, crossCheckHistory?, cross_check? }` and returns
 `{ decision, policy_suggested_action, response_constraint, triggers, confidence, evasion_attempts }`.
 
