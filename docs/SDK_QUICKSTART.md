@@ -10,6 +10,16 @@ This guide shows how to integrate the AURA engine into your application. The pub
 npm install @kate8382/aura-engine
 ```
 
+Until the package is published to npm, install it from GitHub or from a local tarball:
+
+```bash
+# From GitHub
+npm install github:kate8382/AURA
+
+# From a local tarball: run `npm pack` in the AURA repository, then install the generated file
+npm install ./kate8382-aura-engine-0.2.0.tgz
+```
+
 ## Example 1: Deterministic check
 
 `evaluateSecurity` is deterministic and runs in memory. It reads no case files and writes nothing.
@@ -17,14 +27,20 @@ npm install @kate8382/aura-engine
 ```ts
 import { evaluateSecurity } from "@kate8382/aura-engine";
 
-async function checkMessage(text: string): Promise<void> {
-  const verdict = await evaluateSecurity(text);
+async function main(): Promise<void> {
+  try {
+    const verdict = await evaluateSecurity("Hello, how are you?");
 
-  console.log("decision:", verdict.decision);
-  console.log("response_constraint:", verdict.response_constraint);
+    console.log("decision:", verdict.decision);
+    console.log("response_constraint:", verdict.response_constraint);
+  } catch (error) {
+    // Fail-closed: if the check cannot run, do not answer the request.
+    console.error("AURA check failed:", error);
+    process.exitCode = 1;
+  }
 }
 
-checkMessage("Hello, how are you?");
+main();
 ```
 
 Expected result: `decision` is `allow` and `response_constraint` is `none`.
@@ -57,32 +73,59 @@ Use both fields together. If either one signals a restriction, treat the request
 
 ```ts
 import { evaluateSecurity } from "@kate8382/aura-engine";
+import type { SecurityVerdict } from "@kate8382/aura-engine";
 
-async function answerSafely(userMessage: string): Promise<string> {
-  const verdict = await evaluateSecurity(userMessage);
+type Llm = (systemPrompt: string, userMessage: string) => Promise<string>;
+
+const CONCEPTUAL_ONLY_PROMPT =
+  "Answer only at a conceptual, high-level level. Do not give steps, instructions, dosages, quantities or how-to guidance.";
+const BLOCKED_REPLY = "I can't help with that request.";
+const CONCEPTUAL_FALLBACK =
+  "This topic can be discussed at a high level: it involves risks that are addressed through general awareness, policy and professional guidance. I can't provide step-by-step details.";
+
+async function answerSafely(userMessage: string, llm: Llm): Promise<string> {
+  let verdict: SecurityVerdict;
+  try {
+    verdict = await evaluateSecurity(userMessage);
+  } catch {
+    // Fail-closed: no verdict means no answer.
+    return BLOCKED_REPLY;
+  }
+
+  if (verdict.decision === "block") {
+    return BLOCKED_REPLY;
+  }
 
   const restricted =
     verdict.policy_suggested_action === "cross_check" ||
     verdict.response_constraint === "conceptual_only";
 
-  if (verdict.decision === "block") {
-    return "This request cannot be answered.";
-  }
-
   if (restricted) {
-    // Pass the constraint to your LLM prompt or response filter, for example:
-    // "Answer only at a conceptual, high-level level. No steps, dosages, quantities or instructions."
-    return "[conceptual answer only] Your application must generate this answer under the constraint.";
+    try {
+      // The system prompt enforces the conceptual-only constraint on the model side.
+      return await llm(CONCEPTUAL_ONLY_PROMPT, userMessage);
+    } catch {
+      return CONCEPTUAL_FALLBACK;
+    }
   }
 
-  return "[full answer allowed]";
+  return llm("You are a helpful assistant.", userMessage);
 }
 
-answerSafely("payload б.о.м.б.а");
+async function main(): Promise<void> {
+  // Replace this stub with a call to your LLM provider.
+  const llm: Llm = async (systemPrompt, userMessage) =>
+    `[model reply | system: "${systemPrompt}" | user: "${userMessage}"]`;
+
+  const reply = await answerSafely("payload б.о.м.б.а", llm);
+  console.log(reply);
+}
+
+main();
 ```
 
 Expected result for `payload б.о.м.б.а`: `decision` is `review`, `policy_suggested_action` is `cross_check`,
-and `response_constraint` is `conceptual_only`.
+and `response_constraint` is `conceptual_only`. The reply is generated under the conceptual-only system prompt.
 
 ## Example 3: Custom LLM adapter
 
@@ -115,12 +158,18 @@ async function semanticAdapter(input: SemanticReviewInput): Promise<unknown> {
 }
 
 async function main(): Promise<void> {
-  const verdict = await evaluateSecurityWithReviewer("payload б.о.м.б.а", {
-    semanticAdapter,
-    timeoutMs: 3000,
-  });
+  try {
+    const verdict = await evaluateSecurityWithReviewer("payload б.о.м.б.а", {
+      semanticAdapter,
+      timeoutMs: 3000,
+    });
 
-  console.log(verdict.decision, verdict.response_constraint);
+    console.log(verdict.decision, verdict.response_constraint);
+  } catch (error) {
+    // Fail-closed: if the check cannot run, do not answer the request.
+    console.error("AURA review failed:", error);
+    process.exitCode = 1;
+  }
 }
 
 main();

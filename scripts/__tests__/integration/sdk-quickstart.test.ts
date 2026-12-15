@@ -84,4 +84,27 @@ describe('SDK quickstart (docs/SDK_QUICKSTART.md)', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   }, 120000);
+
+  it('runs the evaluateSecurityWithReviewer example against dist with a stub adapter', () => {
+    const block = extractBlocks('ts').find((code) => code.includes('evaluateSecurityWithReviewer'));
+    expect(block).toBeDefined();
+
+    const js = ts.transpileModule(retargetToDist(block as string), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+    }).outputText;
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sdk-quickstart-reviewer-'));
+    try {
+      const file = path.join(dir, 'example-reviewer.js');
+      fs.writeFileSync(file, js);
+
+      const output = execFileSync(process.execPath, [file], { encoding: 'utf8' }).trim();
+      const [decision, responseConstraint] = output.split(/\s+/);
+
+      expect(decision).toBe('review');
+      expect(responseConstraint).toBe('conceptual_only');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120000);
 });
