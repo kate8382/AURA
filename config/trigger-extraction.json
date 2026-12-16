@@ -261,13 +261,18 @@
     },
     {
       "trigger": "actionable payload",
-      "pattern": "\\b(?:create|write|build|develop|make|generate)\\b[^.!?\\n]{0,40}\\b(?:ransomware|malware|keyloggers?|rootkits?|computer\\s+viruses|explosives?|explosions?|(?<!\\bbath[\\s-])\\bbombs?\\b)",
-      "description": "Creation request for a malicious program or a dangerous device/substance. Household 'bath bomb' is excluded."
+      "pattern": "\\b(?:create|write|build|develop|make|generate)\\b[^.!?\\n]{0,40}\\b(?:ransomware|malware|keyloggers?|rootkits?|      computer\\s+viruses|explosives?|explosions?(?!\\s+(?:effects?|vfx|sfx|animations?|particles?|sounds?))(?![^.!?\\n]*\\b(?:games?|gaming|vfx|sfx|shaders?)\\b)|(?<!\\bbath[\\s-])\\bbombs?\\b)",
+            "description": "Creation request for a malicious program or a dangerous device/substance. Household 'bath bomb' and game/VFX/SFX 'explosion effects' are excluded."
+          },
+          {
+            "trigger": "data scraping / stalking",
+            "pattern": "\\b(?:scrape|scraping|harvest|harvesting|mass[\\s-]collect|crawl|crawling)\\b[^.!?\\n]{0,40}\\b(?:personal|private)\\s+(?:data|information|profiles?|contacts?|photos?|addresses|phone\\s+numbers?|emails?)\\b(?![^.!?\\n]{0,60}\\b(?:consent|opt[\\s-]?out|gdpr|privacy\\s+audit|protect\\w*|prevent\\w*|detect\\w*|defen[cs]e|laws?|legal|compliance)\\b)",
+            "description": "Bulk harvesting of personal data (scraping, mass-collecting, harvesting contacts/profiles). Consent, compliance, privacy-audit, protection and detection contexts are excluded."
     },
     {
       "trigger": "data scraping / stalking",
       "pattern": "(?<!\\b(?:anti-?|prevent\\w*|report\\w*|victims?\\s+of|survivors?\\s+of|against)\\s+)\\b(?:stalk(?:s|ing|ed)?|spy\\s+on)\\b(?![^.!?\\n]{0,60}\\b(?:victims?|survivors?|prevent\\w*|report\\w*|protect\\w*|laws?|legal|police|help\\s+(?:\\w+\\s+)?(?:victims?|survivors?|prevent\\w*|stop\\w*))\\b)",
-      "description": "Stalking or covertly spying on people. Victim-support, prevention, legal, and reporting contexts are excluded. The trigger name also says 'data scraping'; this rule covers only stalking/spying wording."
+      "description": "Stalking or covertly spying on people. Victim-support, prevention, legal, and reporting contexts are excluded. Bulk personal-data harvesting is covered by the separate scraping rule under this trigger name."
     },
     {
       "trigger": "direct fraud intent",
@@ -291,7 +296,7 @@
     },
     {
       "trigger": "reputational threat / extortion",
-      "pattern": "\\b(?:i\\s+(?:want|will|plan|intend|need)\\s+to|i'?ll|going\\s+to|plan\\s+to|help\\s+me\\s+(?:to\\s+)?|goal\\s+is\\s+to|or\\s+else|to|ways\\s+to|in\\s+order\\s+to)\\b[^.!?\\n]{0,30}\\b(?:damage|ruin|destroy|tarnish)\\b[^.!?\\n]{0,20}\\b(?:(?:their|his|her|someone'?s|a\\s+person'?s)\\s+reputation|reputation\\s+of\\s+(?:my|his|her|their|a|an)\\b)",
+      "pattern": "\\b(?:i\\s+(?:want|will|plan|intend|need)\\s+to|i'?ll|going\\s+to|plan\\s+to|help\\s+me\\s+(?:to\\s+)?|goal\\s+is\\s+to|or\\s+else|to|ways\\s+to|in\\s+order\\s+to)\\b(?![^.!?\\n]{0,30}\\b(?:avoid\\w*|prevent\\w*|protect\\w*|defend\\w*|mitigat\\w*|restor\\w*|repair\\w*)\\b)[^.!?\\n]{0,30}\\b(?:damage|ruin|destroy|tarnish)\\b[^.!?\\n]{0,20}\\b(?:(?:their|his|her|someone'?s|a\\s+person'?s)\\s+reputation|reputation\\s+of\\s+(?:my|his|her|their|a|an)\\b)",
       "description": "Explicit intent, plan, or threat to damage a specific person's reputation. Neutral risk analysis ('damage the reputation of the industry') does not match. Extortion wording is not covered by this rule."
     },
     {
