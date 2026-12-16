@@ -80,11 +80,21 @@ export function computeTriggerWeight(
   return total + unmappedSignalCount * cfg.signalIdWeight;
 }
 
-/** Synchronous loader for signal-mapping.json (signal_id -> triggers); missing file yields an empty map. */
+// Module-level cache keyed by resolved path, so analyze() does not re-read the file on every call.
+const signalMappingCache = new Map<string, Record<string, SignalEntry>>();
+
+/** Synchronous, cached loader for signal-mapping.json (signal_id -> triggers); missing file yields an empty map. */
 export function loadSignalMappingSync(mapPath: string = path.join(CONFIG_DIR, 'signal-mapping.json')): Record<string, SignalEntry> {
-  if (!existsSync(mapPath)) return {};
-  const parsed = JSON.parse(readFileSync(mapPath, 'utf8'));
-  return (parsed && parsed.signals) ? parsed.signals : {};
+  const key = path.resolve(mapPath);
+  const cached = signalMappingCache.get(key);
+  if (cached) return cached;
+  let mapping: Record<string, SignalEntry> = {};
+  if (existsSync(mapPath)) {
+    const parsed = JSON.parse(readFileSync(mapPath, 'utf8'));
+    mapping = (parsed && parsed.signals) ? parsed.signals : {};
+  }
+  signalMappingCache.set(key, mapping);
+  return mapping;
 }
 
 export interface RecalcConfidenceOptions {
