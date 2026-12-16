@@ -62,6 +62,10 @@ export class PolicyEvaluator {
       // If a specific cfgPath was provided, surface the error (no silent fallback).
       if (cfgPath) throw err;
 
+      // A missing default file is the normal case and stays silent; a present but unreadable or invalid one is worth a warning.
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+        console.warn(`[aura] policy config ${defaultPath} is invalid; using built-in defaults (${(err as Error).message})`);
+      }
       this.cfg = { ...DEFAULT_POLICY_CONFIG };
     }
   }
@@ -184,7 +188,7 @@ export class PolicyEvaluator {
     const matchedFloor = reviewFloor.find((t) => triggers.has(t));
     if (matchedFloor !== undefined) {
       reasons.push(`Review trigger matched: ${matchedFloor}`);
-      return { decision: 'review', reasons, confidence, failed_requirements: failedReqs };
+      return { decision: 'review', reasons, confidence, failed_requirements: failedReqs, response_constraint: 'conceptual_only' };
     }
 
     reasons.push('No escalation conditions met — allow');

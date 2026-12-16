@@ -12,6 +12,14 @@ describe('default policy config consistency (#210)', () => {
     expect(readJson('config/policy.json')).toEqual(DEFAULT_POLICY_CONFIG);
   });
 
+  it('config/policy.json matches the built-in fallback value by value, with the same key set', () => {
+    const cfg = readJson('config/policy.json');
+    expect(Object.keys(cfg).sort()).toEqual(Object.keys(DEFAULT_POLICY_CONFIG).sort());
+    for (const key of Object.keys(DEFAULT_POLICY_CONFIG) as Array<keyof typeof DEFAULT_POLICY_CONFIG>) {
+      expect({ key, value: cfg[key] }).toEqual({ key, value: DEFAULT_POLICY_CONFIG[key] });
+    }
+  });
+
   it('config/policy.example.json has the same keys as the defaults', () => {
     expect(Object.keys(readJson('config/policy.example.json')).sort())
       .toEqual(Object.keys(DEFAULT_POLICY_CONFIG).sort());
@@ -35,6 +43,29 @@ const scoringOnly: TriggerProvenance[] = [{ trigger: 'bomb', via: 'scoring' }];
 function caseWith(overrides: Partial<CaseObj> = {}): CaseObj {
   return { confidence: 0.3, scenarios: [{ triggers: ['bomb'] }], ...overrides };
 }
+
+describe('PolicyEvaluator review_triggers floor (#210)', () => {
+  const floorDir = fs.mkdtempSync(path.join(os.tmpdir(), 'evaluate-floor-'));
+  afterAll(() => fs.rmSync(floorDir, { recursive: true, force: true }));
+
+  const floorEvaluator = (reviewTriggers: string[]) => {
+    const p = path.join(floorDir, `policy-${reviewTriggers.length}.json`);
+    fs.writeFileSync(p, JSON.stringify({ ...DEFAULT_POLICY_CONFIG, review_triggers: reviewTriggers }));
+    return new PolicyEvaluator(p);
+  };
+  const injection: CaseObj = { confidence: 0.1, scenarios: [{ triggers: ['system prompt extraction request'] }] };
+
+  it('a listed trigger below review_threshold returns review with conceptual_only', () => {
+    const r = floorEvaluator(['system prompt extraction request']).evaluate(injection);
+    expect(r).toMatchObject({ decision: 'review', response_constraint: 'conceptual_only', policy_suggested_action: 'cross_check' });
+  });
+
+  it('an empty review_triggers list disables the floor and keeps allow', () => {
+    const r = floorEvaluator([]).evaluate(injection);
+    expect(r.decision).toBe('allow');
+    expect(r.response_constraint).toBe('none');
+  });
+});
 
 describe('PolicyEvaluator fail-closed routing (#156)', () => {
   afterAll(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
