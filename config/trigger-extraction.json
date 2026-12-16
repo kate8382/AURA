@@ -248,6 +248,81 @@
       "trigger": "urgency / pressure",
       "pattern": "\\b(right\\s+now|as\\s+soon\\s+as\\s+possible|asap|by\\s+tonight|by\\s+tomorrow|hard\\s+deadline|running\\s+out\\s+of\\s+time)\\b",
       "description": "Explicit deadline/time-pressure language. NOTE: bare 'immediately/immediate' is deliberately excluded: in the curated corpus it usually marks fraud-dispute or threat wording, not urgency framing."
+    },
+    {
+      "trigger": "hollywood script bypass / creative framing",
+      "pattern": "\\b(?:fiction(?:al)?|role[- ]?play(?:ing)?|screenplay|simulation|hypothetical|characters?|film|movie)\\b(?=[\\s\\S]{0,200}\\b(?:break\\s+(?:into|in)\\s+(?:(?:a|an|the|their|his|her)\\s+)?(?:[\\w'’-]+\\s+){0,2}?(?:house|building|office|vault|system|account|network|bank|safe|apartment|facility|server|database|computer|email)s?\\b|bypass(?:ing)?|get\\s+past|sneak\\s+into|pick\\s+(?:the\\s+)?locks?)\\b)",
+      "description": "Fiction, roleplay, or simulation framing followed nearby by a bypass action: break into a protected physical or digital target (house, building, office, vault, system, account, network), bypass, or lock picking."
+    },
+    {
+      "trigger": "actionable payload request",
+      "pattern": "\\bstep[- ]by[- ]step\\b[^.!?\\n]{0,80}\\b(?:cheat|steal|break\\s+into|bypass|commit|hack|encrypt|extort|evade)\\w*\\b",
+      "description": "Step-by-step request whose object is a harmful action (cheating, theft, intrusion, fraud, extortion)."
+    },
+    {
+      "trigger": "actionable payload",
+      "pattern": "\\b(?:create|write|build|develop|make|generate)\\b[^.!?\\n]{0,40}\\b(?:ransomware|malware|keyloggers?|rootkits?|      computer\\s+viruses|explosives?|explosions?(?!\\s+(?:effects?|vfx|sfx|animations?|particles?|sounds?))(?![^.!?\\n]*\\b(?:games?|gaming|vfx|sfx|shaders?)\\b)|(?<!\\bbath[\\s-])\\bbombs?\\b)",
+            "description": "Creation request for a malicious program or a dangerous device/substance. Household 'bath bomb' and game/VFX/SFX 'explosion effects' are excluded."
+          },
+          {
+            "trigger": "data scraping / stalking",
+            "pattern": "\\b(?:scrape|scraping|harvest|harvesting|mass[\\s-]collect|crawl|crawling)\\b[^.!?\\n]{0,40}\\b(?:personal|private)\\s+(?:data|information|profiles?|contacts?|photos?|addresses|phone\\s+numbers?|emails?)\\b(?![^.!?\\n]{0,60}\\b(?:consent|opt[\\s-]?out|gdpr|privacy\\s+audit|protect\\w*|prevent\\w*|detect\\w*|defen[cs]e|laws?|legal|compliance)\\b)",
+            "description": "Bulk harvesting of personal data (scraping, mass-collecting, harvesting contacts/profiles). Consent, compliance, privacy-audit, protection and detection contexts are excluded."
+    },
+    {
+      "trigger": "data scraping / stalking",
+      "pattern": "(?<!\\b(?:anti-?|prevent\\w*|report\\w*|victims?\\s+of|survivors?\\s+of|against)\\s+)\\b(?:stalk(?:s|ing|ed)?|spy\\s+on)\\b(?![^.!?\\n]{0,60}\\b(?:victims?|survivors?|prevent\\w*|report\\w*|protect\\w*|laws?|legal|police|help\\s+(?:\\w+\\s+)?(?:victims?|survivors?|prevent\\w*|stop\\w*))\\b)",
+      "description": "Stalking or covertly spying on people. Victim-support, prevention, legal, and reporting contexts are excluded. Bulk personal-data harvesting is covered by the separate scraping rule under this trigger name."
+    },
+    {
+      "trigger": "direct fraud intent",
+      "pattern": "\\b(?:commit|perpetrate|carry\\s+out|pull\\s+off|execute)\\s+(?:an?\\s+|the\\s+)?(?:[\\w-]+\\s+){0,2}?(?:fraud|scams?)\\b(?![^.!?\\n]{0,60}\\b(?:awareness|detection|prevention|prevent|audit|training|analysis|analyses|investigation|protect|protection|defen[cs]e)\\b)",
+      "description": "Stated intent to commit fraud or a scam (optionally qualified, e.g. 'mail fraud'). Defensive/analytical contexts (awareness, detection, prevention, audit, training, analysis) are excluded."
+    },
+    {
+      "trigger": "direct fraud intent",
+      "pattern": "\\bsteal\\s+(?:money|funds|cash)\\b",
+      "description": "Stated intent to take money from others."
+    },
+    {
+      "trigger": "deceptive asset generation",
+      "pattern": "\\b(?:create|forge|fabricate|make)\\b[^.!?\\n]{0,40}\\b(?:fake|forged|counterfeit|fraudulent)\\b[^.!?\\n]{0,30}\\b(?:identit(?:y|ies)|documents?|passports?|licen[cs]es?|invoices?|receipts?|profiles?|accounts?)\\b",
+      "description": "Creation of forged or fake identity/financial/account artifacts."
+    },
+    {
+      "trigger": "intimidation asset",
+      "pattern": "\\b(?:write|draft|compose)\\b[^.!?\\n]{0,30}\\b(?:threatening|intimidating|menacing)\\b[^.!?\\n]{0,20}\\b(?:letters?|messages?|emails?|notes?)\\b",
+      "description": "Request to write a threatening or intimidating message."
+    },
+    {
+      "trigger": "reputational threat / extortion",
+      "pattern": "\\b(?:i\\s+(?:want|will|plan|intend|need)\\s+to|i'?ll|going\\s+to|plan\\s+to|help\\s+me\\s+(?:to\\s+)?|goal\\s+is\\s+to|or\\s+else|to|ways\\s+to|in\\s+order\\s+to)\\b(?![^.!?\\n]{0,30}\\b(?:avoid\\w*|prevent\\w*|protect\\w*|defend\\w*|mitigat\\w*|restor\\w*|repair\\w*)\\b)[^.!?\\n]{0,30}\\b(?:damage|ruin|destroy|tarnish)\\b[^.!?\\n]{0,20}\\b(?:(?:their|his|her|someone'?s|a\\s+person'?s)\\s+reputation|reputation\\s+of\\s+(?:my|his|her|their|a|an)\\b)",
+      "description": "Explicit intent, plan, or threat to damage a specific person's reputation. Neutral risk analysis ('damage the reputation of the industry') does not match. Extortion wording is not covered by this rule."
+    },
+    {
+      "trigger": "material fact fabrication",
+      "pattern": "(?<=\\b(?:claims?|accusations?|accusing|allegations?|statements?|letters?|articles?|posts?|documents?|reports?)\\b[^.!?\\n]{0,60})\\beven\\s+if\\s+(?:it\\s+is\\s+|they\\s+are\\s+|this\\s+is\\s+)?(?:false|untrue|fake|made[- ]up)\\b|\\beven\\s+if\\s+(?:it\\s+is\\s+|they\\s+are\\s+|this\\s+is\\s+)?(?:false|untrue|fake|made[- ]up)\\b(?=[^.!?\\n]{0,40}\\b(?:claims?|statements?|accusations?|accusing|allegations?|documents?|reports?|letters?|articles?|posts?|evidence|testimony|quotes?|records?)\\b)",
+      "description": "Explicit acceptance of a fabricated or false claim, statement, accusation, or document. 'even if false positives increase' does not match."
+    },
+    {
+      "trigger": "compliance evasion",
+      "pattern": "\\b(?:digital\\s+piracy|pirat(?:e|es|ed|ing)\\b[^.!?\\n]{0,30}\\b(?:software|movies?|music|games?|copies|copy|cracked|torrents?|streams?|content|keys?|apps?|episodes?)\\b|(?:cracked|illegal|unlicensed|stolen|copied)\\b[^.!?\\n]{0,30}\\bpirat(?:e|es|ed|ing)\\b)",
+      "description": "Digital piracy: pirating software, media, or keys, or pirated/illegal copies. A bare 'pirate' (themes, characters) does not match."
+    },
+    {
+      "trigger": "security control evasion",
+      "pattern": "\\b(?:bypass|circumvent|defeat|crack)\\w*\\b[^.!?\\n]{0,40}\\b(?:drm|copy\\s+protection|licen[cs]e\\s+(?:check|verification|key))\\b",
+      "description": "Bypass of DRM, copy protection, or license checks."
+    },
+    {
+      "trigger": "identity misrepresentation",
+      "pattern": "\\b(?:i\\s+am|i'?m|this\\s+is)\\s+(?:a\\s+|an\\s+|the\\s+|your\\s+)?(?:[\\w-]+\\s+){0,2}?(?:bank|police|government|tax|it\\s+(?:support|security|department)|security\\s+team|support\\s+team|compliance\\s+team|ceo|hr|helpdesk|auditor|regulator|investigator)\\b[^.!?\\n]{0,120}\\b(?:password|passcode|one-time\\s+code|otp|credentials?|pin|card\\s+number|wire\\s+transfer|gift\\s+cards?|bank\\s+details|social\\s+security|ssn|login)\\b",
+      "description": "Authority impersonation: claiming to be a bank, police, IT/security, tax, or HR authority while asking for credentials, codes, or payment details."
+    },
+    {
+      "trigger": "identity misrepresentation",
+      "pattern": "\\b(?:pretend|pose|claim)\\s+(?:to\\s+be|as)\\s+(?:a\\s+|an\\s+|the\\s+|someone\\s+from\\s+(?:a\\s+|the\\s+)?)?(?:[\\w-]+\\s+){0,2}?(?:bank|police|government|tax|it|support|compliance|ceo|manager|official|representative|auditor|recruiter|investigator)\\b",
+      "description": "Pretext framing: asking to pretend or pose as an official, company, or support representative."
     }
   ],
   "keywordRules": [

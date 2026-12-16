@@ -3,7 +3,8 @@ import { getSharedExtractor } from '../scripts/generators/extract-triggers';
 import { loadTriggerConfig } from '../scripts/core/config';
 import { CrossCheckAdapter, type CaseObj, type CrossCheckRequirement } from '../scripts/policy/crossCheckAdapter';
 import { PolicyEvaluator, type TriggerProvenance } from '../scripts/policy/evaluateDecision';
-import { RecalcConfidence } from '../scripts/generators/recalc_confidence';
+import { RecalcConfidence, computeTriggerWeight, loadSignalMappingSync } from '../scripts/generators/recalc_confidence';
+import { generateSignalIds } from '../scripts/generators/generate-trigger-weights';
 import { DEFAULT_SEMANTIC_TIMEOUT_MS } from '../scripts/core/semantic-review';
 import { runSemanticReview, type SemanticRoutingCore } from '../scripts/policy/semanticRouting';
 import type {
@@ -74,20 +75,17 @@ async function analyze(input: SecurityInput): Promise<Analysis> {
   const history = normalized.crossCheckHistory ?? normalized.cross_check?.history ?? [];
 
   const cfg = loadTriggerConfig();
-  const weights: Record<string, number> = {};
-  for (const [k, v] of Object.entries(cfg.triggerWeights)) {
-    const num = Number(v);
-    if (!Number.isNaN(num)) weights[k.trim().toLowerCase()] = num;
-  }
-
   const detailed = extractor.extractDetailed(message);
   const triggers = [...new Set(detailed.triggers.map((t) => t.trim().toLowerCase()))].sort();
   const provenance: TriggerProvenance[] = detailed.evidence.map((ev) => ({ trigger: ev.trigger, via: ev.via }));
 
-  let totalWeight = 0;
-  for (const trig of triggers) {
-    totalWeight += weights[trig] ?? cfg.defaultTriggerWeight;
-  }
+  // Same scoring as the file pipeline (RecalcConfidence): trigger weights + signal_id expansion.
+  let totalWeight = computeTriggerWeight(
+    triggers,
+    generateSignalIds([{ triggers }]),
+    loadSignalMappingSync(),
+    cfg,
+  );
   totalWeight += questions.length * cfg.crossCheckWeight;
 
   const caseObj: CaseObj = {
