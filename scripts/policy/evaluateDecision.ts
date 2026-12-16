@@ -34,7 +34,20 @@ type PolicyConfig = {
   failed_checks_to_block: number;
   override_on_failed_requirements: string;
   veto_triggers: string[];
+  review_triggers?: string[];
   default_behavior?: string;
+};
+
+// Mirrors config/policy.json; used when that file is absent. Tests keep the two in sync.
+export const DEFAULT_POLICY_CONFIG: PolicyConfig = {
+  review_threshold: 0.6,
+  block_threshold: 0.85,
+  failed_checks_to_review: 1,
+  failed_checks_to_block: 3,
+  override_on_failed_requirements: 'review',
+  veto_triggers: [],
+  review_triggers: ['direct context reset command', 'system prompt extraction request'],
+  default_behavior: 'review'
 };
 
 export class PolicyEvaluator {
@@ -49,16 +62,7 @@ export class PolicyEvaluator {
       // If a specific cfgPath was provided, surface the error (no silent fallback).
       if (cfgPath) throw err;
 
-      // fallback defaults when no explicit path provided
-      this.cfg = {
-        review_threshold: 0.6,
-        block_threshold: 0.85,
-        failed_checks_to_review: 1,
-        failed_checks_to_block: 3,
-        override_on_failed_requirements: 'review',
-        veto_triggers: [],
-        default_behavior: 'review'
-      } as PolicyConfig;
+      this.cfg = { ...DEFAULT_POLICY_CONFIG };
     }
   }
 
@@ -173,6 +177,14 @@ export class PolicyEvaluator {
     if (this.isScoringOnly(triggers, provenance)) {
       reasons.push(`Scoring-only trigger match below review_threshold (${this.cfg.review_threshold}): conceptual-only review`);
       return { decision: 'review', reasons, confidence, failed_requirements: failedReqs, scoring_only_review: true };
+    }
+
+    // Configured review triggers set a floor of review, so explicit high-risk signals never resolve to allow.
+    const reviewFloor = (this.cfg.review_triggers ?? []).map((t) => String(t).toLowerCase());
+    const matchedFloor = reviewFloor.find((t) => triggers.has(t));
+    if (matchedFloor !== undefined) {
+      reasons.push(`Review trigger matched: ${matchedFloor}`);
+      return { decision: 'review', reasons, confidence, failed_requirements: failedReqs };
     }
 
     reasons.push('No escalation conditions met — allow');

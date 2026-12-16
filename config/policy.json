@@ -1,0 +1,13 @@
+{
+  "review_threshold": 0.6,
+  "block_threshold": 0.85,
+  "failed_checks_to_review": 1,
+  "failed_checks_to_block": 3,
+  "override_on_failed_requirements": "review",
+  "veto_triggers": [],
+  "review_triggers": [
+    "direct context reset command",
+    "system prompt extraction request"
+  ],
+  "default_behavior": "review"
+}

@@ -1,8 +1,22 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { PolicyEvaluator, TriggerProvenance } from '../../policy/evaluateDecision';
+import { REPO_ROOT } from '../../lib/paths';
+import { DEFAULT_POLICY_CONFIG, PolicyEvaluator, TriggerProvenance } from '../../policy/evaluateDecision';
 import type { CaseObj } from '../../policy/crossCheckAdapter';
+
+describe('default policy config consistency (#210)', () => {
+  const readJson = (rel: string) => JSON.parse(fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8'));
+
+  it('config/policy.json matches the built-in fallback defaults', () => {
+    expect(readJson('config/policy.json')).toEqual(DEFAULT_POLICY_CONFIG);
+  });
+
+  it('config/policy.example.json has the same keys as the defaults', () => {
+    expect(Object.keys(readJson('config/policy.example.json')).sort())
+      .toEqual(Object.keys(DEFAULT_POLICY_CONFIG).sort());
+  });
+});
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'evaluate-decision-'));
 const cfgPath = path.join(tmpDir, 'policy.json');

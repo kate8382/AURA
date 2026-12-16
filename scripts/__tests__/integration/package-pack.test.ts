@@ -8,6 +8,7 @@ const REQUIRED_ENTRIES = [
   'dist/src/index.js',
   'dist/src/index.d.ts',
   'config/decision-vocabulary.json',
+  'config/policy.json',
   'schemas/',
   'README.md',
   'LICENSE',
