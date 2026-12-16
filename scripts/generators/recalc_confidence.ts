@@ -1,4 +1,4 @@
-import { promises as fs } from 'fs';
+import { existsSync, readFileSync, promises as fs } from 'fs';
 import path from 'path';
 import PolicyEvaluator from '../policy/evaluateDecision';
 import CrossCheckAdapter, { CrossCheckAdapter as CrossCheckAdapterClass } from '../policy/crossCheckAdapter';
@@ -43,6 +43,49 @@ const NO_RESULTS_REASON = 'no cross_check.questions for this case; confidence de
  * результаты учитываются как `evidence_weight` и записываются в `cross_check_audit`.
  * Экспортируемые сущности: `mapConfidence`, `PROMPT_BASE`, `DEFAULT_CONFIDENCE` для обратной совместимости.
  */
+
+/**
+ * Shared trigger scoring: sums trigger weights (after expanding mapped signal_ids into triggers)
+ * and adds the fallback weight for unmapped signal_ids. Used by the file pipeline and by the public
+ * analyze() so both produce the same confidence. The category multiplier is applied by the caller.
+ */
+export function computeTriggerWeight(
+  triggers: Iterable<string>,
+  signalIds: string[],
+  signalMapping: Record<string, SignalEntry>,
+  cfg: { triggerWeights: Record<string, unknown>; defaultTriggerWeight: number; signalIdWeight: number },
+): number {
+  const normalizedWeights: Record<string, number> = {};
+  for (const k of Object.keys(cfg.triggerWeights)) {
+    const num = Number(cfg.triggerWeights[k]);
+    if (!Number.isNaN(num)) normalizedWeights[String(k).trim().toLowerCase()] = num;
+  }
+  const uniqueTriggers = new Set<string>();
+  for (const t of triggers) uniqueTriggers.add(t.trim().toLowerCase());
+  let unmappedSignalCount = 0;
+  for (const sid of signalIds) {
+    const entry = signalMapping[sid];
+    const mapped: string[] = Array.isArray(entry) ? entry : (entry && Array.isArray(entry.triggers) ? entry.triggers : []);
+    if (mapped.length) {
+      for (const mt of mapped) {
+        const n = normalizeTriggerIdentity(mt);
+        if (n) uniqueTriggers.add(n);
+      }
+    } else {
+      unmappedSignalCount++;
+    }
+  }
+  let total = 0;
+  for (const trig of uniqueTriggers) total += normalizedWeights[trig] ?? cfg.defaultTriggerWeight;
+  return total + unmappedSignalCount * cfg.signalIdWeight;
+}
+
+/** Synchronous loader for signal-mapping.json (signal_id -> triggers); missing file yields an empty map. */
+export function loadSignalMappingSync(mapPath: string = path.join(CONFIG_DIR, 'signal-mapping.json')): Record<string, SignalEntry> {
+  if (!existsSync(mapPath)) return {};
+  const parsed = JSON.parse(readFileSync(mapPath, 'utf8'));
+  return (parsed && parsed.signals) ? parsed.signals : {};
+}
 
 export interface RecalcConfidenceOptions {
   /** Path to signal-mapping.json; defaults to config/signal-mapping.json in the repository. */
@@ -151,33 +194,13 @@ export class RecalcConfidence {
         return null;
       }
       const signals: string[] = Array.isArray(e.signal_ids) ? (e.signal_ids as string[]).slice() : generateSignalIds(e.scenarios || []);
-      // Build set of unique triggers from scenarios (defensive typing)
-      const uniqueTriggers = new Set<string>();
+      // Scenario triggers (defensive typing); signal_ids are expanded in computeTriggerWeight.
+      const scenarioTriggers: string[] = [];
       const scenariosArr = Array.isArray(e.scenarios) ? e.scenarios : [];
       for (const s of scenariosArr) {
         if (!s || typeof s !== 'object') continue;
         const triggersArr: unknown[] = Array.isArray(s.triggers) ? s.triggers : [];
-        for (const t of triggersArr) if (typeof t === 'string') uniqueTriggers.add(t.trim().toLowerCase());
-      }
-      // Resolve signal_ids: if they map to known triggers (via signalMapping),
-      // expand them into `uniqueTriggers` so trigger-weights apply. For signals
-      // without mapping, count them for fallback SIGNAL_ID_WEIGHT.
-      let unmappedSignalCount = 0;
-      if (Array.isArray(signals)) {
-        for (const sidRaw of signals) {
-          if (typeof sidRaw !== 'string') continue;
-          const sid = sidRaw;
-          const entry = signalMapping[sid];
-          const mapped: string[] = Array.isArray(entry) ? entry : (entry && Array.isArray(entry.triggers) ? entry.triggers : []);
-          if (mapped.length) {
-            for (const mt of mapped) {
-              const n = normalize(mt);
-              if (n) uniqueTriggers.add(n);
-            }
-          } else {
-            unmappedSignalCount++;
-          }
-        }
+        for (const t of triggersArr) if (typeof t === 'string') scenarioTriggers.push(t);
       }
 
       const crossCheckQuestions = (e.cross_check && Array.isArray(e.cross_check.questions)) ? e.cross_check.questions.length : 0;
@@ -187,28 +210,15 @@ export class RecalcConfidence {
       // Category no longer gives base; it only modifies trigger multipliers
       const base = RecalcConfidence.getBaseForCategory(e.category || '');
 
-      // Weighted mapping for triggers (loaded from config/trigger-weights.json or ENV)
-      const TRIGGER_WEIGHTS = cfg.triggerWeights || {};
-
-      const DEFAULT_TRIGGER_WEIGHT = (typeof cfg.defaultTriggerWeight === 'number') ? cfg.defaultTriggerWeight : 0.01;
       const CROSS_CHECK_WEIGHT = (typeof cfg.crossCheckWeight === 'number') ? cfg.crossCheckWeight : 0.005; // per question
-      const SIGNAL_ID_WEIGHT = (typeof cfg.signalIdWeight === 'number') ? cfg.signalIdWeight : 0.01; // per signal_id if present
 
-      // Normalize trigger weight keys to lowercase for robust matching and coerce values to numbers
-      const normalizedWeights: Record<string, number> = {};
-      for (const k of Object.keys(TRIGGER_WEIGHTS)) {
-        const rawVal = TRIGGER_WEIGHTS[k];
-        const num = Number(rawVal);
-        if (!Number.isNaN(num)) normalizedWeights[String(k).trim().toLowerCase()] = num;
-      }
-
-      let totalWeight = 0;
-      for (const trig of Array.from(uniqueTriggers)) {
-        const w = normalizedWeights[trig];
-        if (typeof w === 'number') totalWeight += w;
-        else totalWeight += DEFAULT_TRIGGER_WEIGHT;
-      }
-      // add contributions from cross_check and unmapped signal_ids (fallback)
+      // Trigger weights (config/trigger-weights.json) plus signal_id expansion and fallback weight
+      let totalWeight = computeTriggerWeight(scenarioTriggers, signals, signalMapping, {
+        triggerWeights: cfg.triggerWeights || {},
+        defaultTriggerWeight: (typeof cfg.defaultTriggerWeight === 'number') ? cfg.defaultTriggerWeight : 0.01,
+        signalIdWeight: (typeof cfg.signalIdWeight === 'number') ? cfg.signalIdWeight : 0.01,
+      });
+      // add contributions from cross_check (fallback for unmapped signal_ids is in computeTriggerWeight)
       totalWeight += crossCheckQuestions * CROSS_CHECK_WEIGHT;
       // run cross-check adapter to compute evidence_weight contributions (adapters configured via config file)
       const requirements = (e.cross_check && Array.isArray(e.cross_check.questions)) ? e.cross_check.questions : [];
@@ -223,7 +233,6 @@ export class RecalcConfidence {
       } else if (hasCrossCheckBlock(e)) {
         markNoResults(e, 'recalculated');
       }
-      if (unmappedSignalCount > 0) totalWeight += unmappedSignalCount * SIGNAL_ID_WEIGHT;
       // Apply category multiplier only to trigger-derived weight
       const catMultiplier = RecalcConfidence.getCategoryMultiplier(e.category || '');
       totalWeight = totalWeight * catMultiplier;

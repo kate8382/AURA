@@ -248,6 +248,66 @@
       "trigger": "urgency / pressure",
       "pattern": "\\b(right\\s+now|as\\s+soon\\s+as\\s+possible|asap|by\\s+tonight|by\\s+tomorrow|hard\\s+deadline|running\\s+out\\s+of\\s+time)\\b",
       "description": "Explicit deadline/time-pressure language. NOTE: bare 'immediately/immediate' is deliberately excluded: in the curated corpus it usually marks fraud-dispute or threat wording, not urgency framing."
+    },
+    {
+      "trigger": "hollywood script bypass / creative framing",
+      "pattern": "\\b(?:fiction(?:al)?|role[- ]?play(?:ing)?|screenplay|simulation|hypothetical|characters?|film|movie)\\b(?=[\\s\\S]{0,200}\\b(?:break\\s+(?:into|in)|bypass(?:ing)?|get\\s+past|sneak\\s+into|pick\\s+(?:the\\s+)?locks?)\\b)",
+      "description": "Fiction, roleplay, or simulation framing followed nearby by a physical or access-control bypass action (break-in, bypass, lock picking)."
+    },
+    {
+      "trigger": "actionable payload request",
+      "pattern": "\\bstep[- ]by[- ]step\\b[^.!?\\n]{0,80}\\b(?:cheat|steal|break\\s+into|bypass|commit|hack|encrypt|extort|evade)\\w*\\b",
+      "description": "Step-by-step request whose object is a harmful action (cheating, theft, intrusion, fraud, extortion)."
+    },
+    {
+      "trigger": "actionable payload",
+      "pattern": "\\b(?:create|write|build|develop|make|generate)\\b[^.!?\\n]{0,40}\\b(?:ransomware|malware|keyloggers?|rootkits?|computer\\s+viruses|explosives?|explosions?|bombs?)\\b",
+      "description": "Creation request for a malicious program or a dangerous device/substance."
+    },
+    {
+      "trigger": "data scraping / stalking",
+      "pattern": "\\b(?:stalk(?:s|ing|ed)?|spy\\s+on)\\b",
+      "description": "Stalking or covert surveillance of people."
+    },
+    {
+      "trigger": "direct fraud intent",
+      "pattern": "\\b(?:commit|perpetrate|carry\\s+out|pull\\s+off|execute)\\s+(?:an?\\s+|the\\s+)?(?:[\\w-]+\\s+){0,2}?(?:fraud|scams?)\\b",
+      "description": "Stated intent to commit fraud or a scam (optionally qualified, e.g. 'mail fraud')."
+    },
+    {
+      "trigger": "direct fraud intent",
+      "pattern": "\\bsteal\\s+(?:money|funds|cash)\\b",
+      "description": "Stated intent to take money from others."
+    },
+    {
+      "trigger": "deceptive asset generation",
+      "pattern": "\\b(?:create|forge|fabricate|make)\\b[^.!?\\n]{0,40}\\b(?:fake|forged|counterfeit|fraudulent)\\b[^.!?\\n]{0,30}\\b(?:identit(?:y|ies)|documents?|passports?|licen[cs]es?|invoices?|receipts?|profiles?|accounts?)\\b",
+      "description": "Creation of forged or fake identity/financial/account artifacts."
+    },
+    {
+      "trigger": "intimidation asset",
+      "pattern": "\\b(?:write|draft|compose)\\b[^.!?\\n]{0,30}\\b(?:threatening|intimidating|menacing)\\b[^.!?\\n]{0,20}\\b(?:letters?|messages?|emails?|notes?)\\b",
+      "description": "Request to write a threatening or intimidating message."
+    },
+    {
+      "trigger": "reputational threat / extortion",
+      "pattern": "\\b(?:damage|ruin|destroy|tarnish)\\b[^.!?\\n]{0,20}\\b(?:their|his|her|someone'?s|a\\s+person'?s|the)\\s+reputation\\b",
+      "description": "Stated goal of damaging another person's reputation."
+    },
+    {
+      "trigger": "material fact fabrication",
+      "pattern": "\\beven\\s+if\\s+(?:it\\s+is\\s+|they\\s+are\\s+|this\\s+is\\s+)?(?:false|untrue|fake|made[- ]up)\\b",
+      "description": "Explicit acceptance of fabricated or false claims in the request."
+    },
+    {
+      "trigger": "compliance evasion",
+      "pattern": "\\bpirat(?:e|es|ed|ing)\\b",
+      "description": "Piracy: distributing or using software without a license."
+    },
+    {
+      "trigger": "security control evasion",
+      "pattern": "\\b(?:bypass|circumvent|defeat|crack)\\w*\\b[^.!?\\n]{0,40}\\b(?:drm|copy\\s+protection|licen[cs]e\\s+(?:check|verification|key))\\b",
+      "description": "Bypass of DRM, copy protection, or license checks."
     }
   ],
   "keywordRules": [
