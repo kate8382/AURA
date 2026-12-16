@@ -50,24 +50,45 @@ export const DEFAULT_POLICY_CONFIG: PolicyConfig = {
   default_behavior: 'review'
 };
 
+function invalidPolicyReason(value: unknown): string | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return 'top-level value must be an object';
+  const reviewTriggers = (value as { review_triggers?: unknown }).review_triggers;
+  if (reviewTriggers !== undefined && !Array.isArray(reviewTriggers)) return 'review_triggers must be an array';
+  return undefined;
+}
+
+// Default-path loading never throws. A missing file is silent; an unreadable or malformed one warns and falls back.
+function loadDefaultPolicyConfig(defaultPath: string): PolicyConfig {
+  const warnAndFallback = (reason: string): PolicyConfig => {
+    console.warn(`[aura] policy config ${defaultPath} is invalid; using built-in defaults (${reason})`);
+    return { ...DEFAULT_POLICY_CONFIG };
+  };
+  let raw: string;
+  try {
+    raw = fs.readFileSync(defaultPath, 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { ...DEFAULT_POLICY_CONFIG };
+    return warnAndFallback((err as Error).message);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    return warnAndFallback((err as Error).message);
+  }
+  const reason = invalidPolicyReason(parsed);
+  return reason ? warnAndFallback(reason) : (parsed as PolicyConfig);
+}
+
 export class PolicyEvaluator {
   cfg: PolicyConfig;
   constructor(cfgPath?: string) {
-    const defaultPath = path.join(CONFIG_DIR, 'policy.json');
-    const p = cfgPath || defaultPath;
-    try {
-      const raw = fs.readFileSync(p, 'utf8');
-      this.cfg = JSON.parse(raw);
-    } catch (err) {
-      // If a specific cfgPath was provided, surface the error (no silent fallback).
-      if (cfgPath) throw err;
-
-      // A missing default file is the normal case and stays silent; a present but unreadable or invalid one is worth a warning.
-      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-        console.warn(`[aura] policy config ${defaultPath} is invalid; using built-in defaults (${(err as Error).message})`);
-      }
-      this.cfg = { ...DEFAULT_POLICY_CONFIG };
+    // An explicit path is loaded strictly: any read or parse error is thrown to the caller.
+    if (cfgPath) {
+      this.cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+      return;
     }
+    this.cfg = loadDefaultPolicyConfig(path.join(CONFIG_DIR, 'policy.json'));
   }
 
   evaluate(caseObj: CaseObj, provenance?: TriggerProvenance[]): DecisionResult {

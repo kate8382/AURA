@@ -1,7 +1,7 @@
-import * as fs from 'fs';
+import fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { REPO_ROOT } from '../../lib/paths';
+import { CONFIG_DIR, REPO_ROOT } from '../../lib/paths';
 import { DEFAULT_POLICY_CONFIG, PolicyEvaluator, TriggerProvenance } from '../../policy/evaluateDecision';
 import type { CaseObj } from '../../policy/crossCheckAdapter';
 
@@ -64,6 +64,59 @@ describe('PolicyEvaluator review_triggers floor (#210)', () => {
     const r = floorEvaluator([]).evaluate(injection);
     expect(r.decision).toBe('allow');
     expect(r.response_constraint).toBe('none');
+  });
+});
+
+describe('PolicyEvaluator default policy.json loading (no explicit path)', () => {
+  const defaultPath = path.join(CONFIG_DIR, 'policy.json');
+  let warn: jest.SpyInstance;
+  let read: jest.SpyInstance | undefined;
+
+  beforeEach(() => {
+    warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    read?.mockRestore();
+    read = undefined;
+    warn.mockRestore();
+  });
+
+  // Serves the given content for the default policy path only; every other read goes to the real fs.
+  const serveDefault = (impl: () => string) => {
+    const realRead = fs.readFileSync;
+    read = jest.spyOn(fs, 'readFileSync').mockImplementation(((p: any, enc: any) =>
+      p === defaultPath ? impl() : realRead(p, enc)) as any);
+  };
+
+  it('uses DEFAULT_POLICY_CONFIG silently when policy.json is missing', () => {
+    serveDefault(() => {
+      const err: NodeJS.ErrnoException = new Error('ENOENT: no such file');
+      err.code = 'ENOENT';
+      throw err;
+    });
+    expect(new PolicyEvaluator().cfg).toEqual(DEFAULT_POLICY_CONFIG);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('warns and falls back to DEFAULT_POLICY_CONFIG on invalid JSON', () => {
+    serveDefault(() => '{ not json');
+    expect(new PolicyEvaluator().cfg).toEqual(DEFAULT_POLICY_CONFIG);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toContain(defaultPath);
+  });
+
+  it.each([
+    ['null', 'null'],
+    ['an array', '[]'],
+    ['a string', '"policy"'],
+    ['review_triggers that is not an array', '{"review_triggers":"direct context reset command"}'],
+  ])('warns and falls back to DEFAULT_POLICY_CONFIG when the content is %s', (_label, content) => {
+    serveDefault(() => content);
+    const evaluator = new PolicyEvaluator();
+    expect(evaluator.cfg).toEqual(DEFAULT_POLICY_CONFIG);
+    expect(warn).toHaveBeenCalledTimes(1);
+    // The fallback stays usable: evaluate must not throw on the malformed input.
+    expect(() => evaluator.evaluate({ confidence: 0.1 })).not.toThrow();
   });
 });
 
