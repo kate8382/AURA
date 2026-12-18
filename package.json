@@ -1,6 +1,6 @@
 {
   "name": "@kate8382/aura-engine",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Deterministic risk-assessment engine, behavioral matrices, and fail-closed cross-check routing for human–AI interactions.",
   "private": false,
   "author": {
@@ -22,6 +22,9 @@
   "files": [
     "dist",
     "config",
+    "!config/**/*.bak",
+    "!config/policy.example.json",
+    "!config/trusted-keys/README.md",
     "schemas",
     "README.md",
     "LICENSE",
