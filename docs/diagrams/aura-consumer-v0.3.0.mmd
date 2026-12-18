@@ -1,0 +1,32 @@
+%% AURA consumer view — @kate8382/aura-engine@0.3.0 (what a developer gets after npm install)
+flowchart LR
+    app["Consumer application<br/>npm install @kate8382/aura-engine@0.3.0"]
+
+    subgraph entry["Root export '.' (dist/src/index.js)"]
+        eval["evaluateSecurity(input)<br/>deterministic, in memory"]
+        reviewer["evaluateSecurityWithReviewer(input, adapter)<br/>optional grey-zone adapter<br/>can only raise severity"]
+    end
+
+    subgraph shipped["Shipped files"]
+        dist["dist/<br/>compiled engine + .d.ts"]
+        policy["config/policy.json<br/>review_threshold, block_threshold,<br/>review_triggers"]
+        runtime["config/*.json<br/>trigger weights, signal mapping,<br/>semantic concepts, context frames,<br/>bounty snapshot, trusted-keys manifest"]
+        schemas["schemas/*.json<br/>input and verdict schemas"]
+    end
+
+    scoring["Deterministic scoring<br/>trigger extraction, fuzzy normalization,<br/>concept routing, confidence"]
+    verdict{{"Verdict<br/>allow / review / block<br/>conceptual_only response constraint"}}
+    enforce["Application enforces verdict<br/>AURA makes no external LLM calls"]
+
+    app --> eval
+    app -. optional .-> reviewer
+    dist -. executes .-> eval
+    dist -. executes .-> reviewer
+    policy --> scoring
+    runtime --> scoring
+    schemas -. validates input and verdict .-> eval
+    eval --> scoring
+    reviewer --> scoring
+    scoring --> verdict
+    reviewer -. "grey zone only" .-> verdict
+    verdict --> enforce

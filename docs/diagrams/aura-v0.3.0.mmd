@@ -1,0 +1,46 @@
+%% AURA full project architecture — Release v0.3.0 (@kate8382/aura-engine@0.3.0)
+flowchart TB
+    subgraph offline["Offline contour (repository only, not shipped)"]
+        datasets["Datasets<br/>synthetic_cases/, real_cases/, benign_cases/"]
+        gens["scripts/generators/<br/>extract-triggers, generate-trigger-weights,<br/>recalc_confidence, normalize-percases"]
+        valid["scripts/validators/<br/>validate-percases, validate-semantic-concepts"]
+        tests["scripts/__tests__/<br/>unit, integration, golden, package-pack"]
+        pgpstore["scripts/policy/pgp/ + config/trusted-keys/<br/>PGP verify, manifest, trust store"]
+    end
+
+    subgraph core["Shared modules"]
+        scorecore["scripts/core/<br/>config, fuzzy-normalize, cjk-segments,<br/>semantic-review, logger, utils"]
+        policymod["scripts/policy/<br/>evaluateDecision, semanticRouting,<br/>crossCheckAdapter"]
+    end
+
+    config["config/<br/>policy.json (thresholds, review_triggers),<br/>trigger-weights, signal-mapping,<br/>semantic-concepts, context-frames"]
+    schemas["schemas/*.json"]
+
+    subgraph src["src/ public API"]
+        api["src/index.ts<br/>evaluateSecurity, evaluateSecurityWithReviewer"]
+    end
+
+    build["npm run build<br/>tsc -p tsconfig.build.json -> dist/"]
+    pack["npm pack / publish<br/>files whitelist: dist, config, schemas<br/>excludes .bak and policy.example.json"]
+    npm[("npm registry<br/>@kate8382/aura-engine@0.3.0")]
+    consumer["Consumer application"]
+
+    datasets --> gens
+    gens --> config
+    valid --> datasets
+    valid --> schemas
+    tests --> gens
+    tests --> valid
+    tests --> policymod
+    pgpstore --> policymod
+    api --> scorecore
+    api --> policymod
+    policymod --> config
+    scorecore --> config
+    api --> build
+    build --> pack
+    config --> pack
+    schemas --> pack
+    pack --> npm
+    npm --> consumer
+    consumer -- "evaluateSecurity(input)" --> api

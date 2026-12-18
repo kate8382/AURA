@@ -24,7 +24,7 @@ Install the engine as a library:
 npm install @kate8382/aura-engine
 ```
 
-The package `exports` map exposes only the root entry point (`.`), which is `evaluateSecurity` from `dist/src/index.js`. Subpaths such as `@kate8382/aura-engine/config/...` or `@kate8382/aura-engine/schemas/...` are not exported; the files ship in the package but are read internally.
+The package `exports` map exposes only the root entry point (`.`), which is `dist/src/index.js`. It exports `evaluateSecurity` (deterministic) and `evaluateSecurityWithReviewer` (optional semantic grey-zone adapter). Subpaths such as `@kate8382/aura-engine/config/...` or `@kate8382/aura-engine/schemas/...` are not exported; the files ship in the package but are read internally.
 
 The npm package ships the compiled engine plus `config/` and `schemas/`. The behavioral datasets (`synthetic_cases/`, `real_cases/`, `benign_cases/`) and the offline validation tooling are available only in this repository. The scoring engine runs locally and makes no external LLM calls. AURA does not proxy traffic: your application calls `evaluateSecurity` and enforces the verdict.
 
