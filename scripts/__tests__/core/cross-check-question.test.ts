@@ -44,7 +44,13 @@ describe('assertCrossCheckQuestion', () => {
     );
   });
 
-  it('treats allowed_values: null as present: rejected on non-enum and on enum', () => {
+  it('treats case and surrounding-whitespace variants as duplicates, without changing the values', () => {
+    const question = { ...base, type: 'enum', allowed_values: ['Yes', ' yes ', 'no'] };
+    expect(() => assertCrossCheckQuestion(question)).toThrow('[rule: enum_duplicate_allowed_values]');
+    expect(question.allowed_values).toEqual(['Yes', ' yes ', 'no']);
+  });
+
+  it('rejects allowed_values: null on non-enum and on enum', () => {
     expect(() => assertCrossCheckQuestion({ ...base, type: 'boolean', allowed_values: null })).toThrow(
       '[rule: allowed_values_forbidden_for_type]'
     );

@@ -84,7 +84,8 @@ export function assertCrossCheckQuestion(input: unknown): CrossCheckQuestion {
         `enum question requires allowed_values as a non-empty array of non-empty strings (id: ${q.id})`
       );
     }
-    if (new Set(values).size !== values.length) {
+    const normalized = new Set(values.map((v) => v.trim().toLowerCase()));
+    if (normalized.size !== values.length) {
       throw new CrossCheckQuestionContractError(
         'enum_duplicate_allowed_values',
         `enum allowed_values must not contain duplicates (id: ${q.id})`
