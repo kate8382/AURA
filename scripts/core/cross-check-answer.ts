@@ -5,6 +5,7 @@
 export const CROSS_CHECK_ANSWER_FIELDS = ['question_id', 'raw_text', 'turn_index', 'timestamp'] as const;
 
 export type CrossCheckAnswer = {
+  // Non-empty string. It is only checked for shape here; matching it against a real question is done in 1.7.
   question_id: string;
   raw_text: string;
   turn_index: number;
@@ -32,12 +33,37 @@ export class CrossCheckAnswerContractError extends Error {
 }
 
 const ISO_8601_DATETIME =
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,9})?(Z|([+-])(\d{2}):(\d{2}))$/;
+
+const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+const isLeapYear = (year: number): boolean => (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
 
 const isNonEmptyString = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
 
-const isValidIso8601 = (value: unknown): value is string =>
-  typeof value === 'string' && ISO_8601_DATETIME.test(value) && !Number.isNaN(Date.parse(value));
+// The regex checks the shape. The rest is checked here: calendar days, clock ranges (leap seconds are rejected)
+// and offsets, which must stay within ±14:00, the widest real-world offset.
+const isValidIso8601 = (value: unknown): value is string => {
+  if (typeof value !== 'string') return false;
+  const m = ISO_8601_DATETIME.exec(value);
+  if (!m) return false;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const hour = Number(m[4]);
+  const minute = Number(m[5]);
+  const second = Number(m[6]);
+  if (month < 1 || month > 12) return false;
+  const maxDay = month === 2 && isLeapYear(year) ? 29 : DAYS_IN_MONTH[month - 1];
+  if (day < 1 || day > maxDay) return false;
+  if (hour > 23 || minute > 59 || second > 59) return false;
+  if (m[9] !== undefined) {
+    const offsetHours = Number(m[10]);
+    const offsetMinutes = Number(m[11]);
+    if (offsetMinutes > 59 || offsetHours > 14 || (offsetHours === 14 && offsetMinutes !== 0)) return false;
+  }
+  return true;
+};
 
 /**
  * Validates a cross-check answer against the closed four-field contract.

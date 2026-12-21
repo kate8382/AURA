@@ -87,8 +87,51 @@ describe('assertCrossCheckAnswer', () => {
     expect(() => assertCrossCheckAnswer({ ...base, timestamp: value })).not.toThrow();
   });
 
+  it.each([
+    ['February 30', '2026-02-30T00:00:00Z'],
+    ['February 31', '2026-02-31T10:00:00Z'],
+    ['April 31', '2026-04-31T10:00:00Z'],
+    ['non-leap February 29', '2027-02-29T10:00:00Z'],
+    ['century year that is not leap', '1900-02-29T10:00:00Z'],
+    ['day zero', '2026-12-00T10:00:00Z'],
+    ['hour 24', '2026-12-21T24:00:00Z'],
+    ['minute 60', '2026-12-21T18:60:00Z'],
+    ['leap second', '2026-12-21T23:59:60Z'],
+    ['offset hours above 14', '2026-12-21T18:51:37+15:00'],
+    ['offset 14:01', '2026-12-21T18:51:37+14:01'],
+    ['negative offset 14:30', '2026-12-21T18:51:37-14:30'],
+    ['offset minutes 60', '2026-12-21T18:51:37+02:60'],
+  ])('rejects timestamp with invalid calendar or clock value: %s', (_name, value) => {
+    expect(() => assertCrossCheckAnswer({ ...base, timestamp: value })).toThrow('[rule: invalid_timestamp]');
+  });
+
+  it.each([
+    ['leap day in a leap year', '2028-02-29T10:00:00Z'],
+    ['century leap year', '2000-02-29T10:00:00Z'],
+    ['last second of the day', '2026-12-21T23:59:59Z'],
+    ['maximum offset +14:00', '2026-12-21T18:51:37+14:00'],
+    ['maximum negative offset -12:00', '2026-12-21T18:51:37-12:00'],
+  ])('accepts timestamp with valid calendar or clock value: %s', (_name, value) => {
+    expect(() => assertCrossCheckAnswer({ ...base, timestamp: value })).not.toThrow();
+  });
+
+  it('accepts a whitespace-only raw_text, because a blank answer is still an answer', () => {
+    expect(() => assertCrossCheckAnswer({ ...base, raw_text: '   ' })).not.toThrow();
+  });
+
   it('keeps stored case files free of answer fields', () => {
-    const answerKeys = ['"question_id"', '"raw_text"', '"turn_index"'];
+    const answerKeys = new Set(['question_id', 'raw_text', 'turn_index']);
+    const collectKeys = (node: unknown, found: string[]): string[] => {
+      if (Array.isArray(node)) {
+        node.forEach((item) => collectKeys(item, found));
+      } else if (node !== null && typeof node === 'object') {
+        for (const [key, value] of Object.entries(node)) {
+          found.push(key);
+          collectKeys(value, found);
+        }
+      }
+      return found;
+    };
     const walk = (dir: string): string[] =>
       fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
         const full = path.join(dir, entry.name);
@@ -101,10 +144,8 @@ describe('assertCrossCheckAnswer', () => {
     ];
     expect(files.length).toBeGreaterThan(0);
     for (const file of files) {
-      const content = fs.readFileSync(file, 'utf8');
-      for (const key of answerKeys) {
-        expect(content.includes(key)).toBe(false);
-      }
+      const keys = collectKeys(JSON.parse(fs.readFileSync(file, 'utf8')), []);
+      expect(keys.filter((key) => answerKeys.has(key))).toEqual([]);
     }
   });
 });
