@@ -20,7 +20,9 @@ export type CrossCheckQuestionRule =
   | 'invalid_id'
   | 'invalid_title'
   | 'unknown_type'
+  | 'invalid_full_text'
   | 'enum_requires_allowed_values'
+  | 'enum_duplicate_allowed_values'
   | 'allowed_values_forbidden_for_type';
 
 export class CrossCheckQuestionContractError extends Error {
@@ -58,6 +60,20 @@ export function assertCrossCheckQuestion(input: unknown): CrossCheckQuestion {
     );
   }
 
+  if (q.full_text !== undefined) {
+    const fullText = q.full_text;
+    const valid = Array.isArray(fullText)
+      ? fullText.length > 0 && fullText.every(isNonEmptyString)
+      : isNonEmptyString(fullText);
+    if (!valid) {
+      throw new CrossCheckQuestionContractError(
+        'invalid_full_text',
+        `full_text must be a non-empty string or a non-empty array of non-empty strings (id: ${q.id})`
+      );
+    }
+  }
+
+  // `null` counts as present: it is rejected for every type, including enum.
   const hasAllowedValues = q.allowed_values !== undefined;
 
   if (q.type === 'enum') {
@@ -66,6 +82,12 @@ export function assertCrossCheckQuestion(input: unknown): CrossCheckQuestion {
       throw new CrossCheckQuestionContractError(
         'enum_requires_allowed_values',
         `enum question requires allowed_values as a non-empty array of non-empty strings (id: ${q.id})`
+      );
+    }
+    if (new Set(values).size !== values.length) {
+      throw new CrossCheckQuestionContractError(
+        'enum_duplicate_allowed_values',
+        `enum allowed_values must not contain duplicates (id: ${q.id})`
       );
     }
   } else if (hasAllowedValues) {

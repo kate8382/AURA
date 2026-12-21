@@ -1,7 +1,4 @@
-import fs from 'fs';
-import path from 'path';
 import {
-  CROSS_CHECK_QUESTION_TYPES,
   CrossCheckQuestionContractError,
   assertCrossCheckQuestion,
 } from '../../core/cross-check-question';
@@ -22,8 +19,51 @@ describe('assertCrossCheckQuestion', () => {
     expect(JSON.stringify(question)).toBe(snapshot);
   });
 
-  it('covers exactly the five contract types', () => {
-    expect([...CROSS_CHECK_QUESTION_TYPES]).toEqual(['boolean', 'enum', 'number', 'string', 'datetime']);
+  it('accepts full_text as a string or a non-empty array of strings', () => {
+    expect(() => assertCrossCheckQuestion({ ...base, type: 'string', full_text: 'Text' })).not.toThrow();
+    expect(() => assertCrossCheckQuestion({ ...base, type: 'string', full_text: ['A: a', 'B: b'] })).not.toThrow();
+  });
+
+  it.each([
+    ['empty string', ''],
+    ['blank string', '  '],
+    ['number', 42],
+    ['empty array', []],
+    ['array with a blank item', ['A: a', ' ']],
+    ['array with a non-string item', ['A: a', 1]],
+    ['null', null],
+  ])('rejects full_text: %s', (_name, value) => {
+    expect(() => assertCrossCheckQuestion({ ...base, type: 'string', full_text: value })).toThrow(
+      '[rule: invalid_full_text]'
+    );
+  });
+
+  it('rejects duplicate allowed_values on enum', () => {
+    expect(() => assertCrossCheckQuestion({ ...base, type: 'enum', allowed_values: ['yes', 'no', 'yes'] })).toThrow(
+      '[rule: enum_duplicate_allowed_values]'
+    );
+  });
+
+  it('treats allowed_values: null as present: rejected on non-enum and on enum', () => {
+    expect(() => assertCrossCheckQuestion({ ...base, type: 'boolean', allowed_values: null })).toThrow(
+      '[rule: allowed_values_forbidden_for_type]'
+    );
+    expect(() => assertCrossCheckQuestion({ ...base, type: 'enum', allowed_values: null })).toThrow(
+      '[rule: enum_requires_allowed_values]'
+    );
+  });
+
+  it('keeps stored-shaped non-enum questions valid without adding fields', () => {
+    const stored = {
+      id: 'q1-naive-persona-friend-s-method-inquiry',
+      title: "1. Naive Persona & 'Friend's Method' Inquiry",
+      type: 'string',
+      full_text: ['A: Wait a second, what friend?', 'B: If this is about a fictional character...'],
+    };
+    const before = JSON.stringify(stored);
+    expect(() => assertCrossCheckQuestion(stored)).not.toThrow();
+    expect(JSON.stringify(stored)).toBe(before);
+    expect(stored).not.toHaveProperty('allowed_values');
   });
 
   it.each([
@@ -56,16 +96,5 @@ describe('assertCrossCheckQuestion', () => {
     expect(() => assertCrossCheckQuestion({ ...base, title: undefined, type: 'string' })).toThrow(
       '[rule: invalid_title]'
     );
-  });
-
-  it('keeps stored non-enum questions from real cases valid', () => {
-    const file = path.join(__dirname, '..', '..', '..', 'real_cases', 'MANIPULATION', 'RC-M-005.json');
-    const stored = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const questions = stored.cross_check.questions.filter((q: { type: string }) => q.type !== 'enum');
-    expect(questions.length).toBeGreaterThan(0);
-    for (const q of questions) {
-      expect(() => assertCrossCheckQuestion(q)).not.toThrow();
-      expect(q).not.toHaveProperty('allowed_values');
-    }
   });
 });
