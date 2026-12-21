@@ -465,6 +465,8 @@ Additional case-level metadata for trial engines:
 - FPR uses only `confirmed_negative` / `benign` samples; `unknown` is excluded. It returns `null` when the denominator is 0.
 - `npm run trial:engine -- [dir] [--signal <signal_id> --baseline <case.json>]` prints annotation coverage and, with `--signal`, the FPR for a rule that fires on that signal. With `--signal`, `--baseline` is required and a warning is logged that only domain and `signal_ids` are compared; cases whose `domain` or `signal_ids` do not match the baseline are excluded (logged as warnings).
 
+Cross-check question contract (`scripts/core/cross-check-question.ts`, `assertCrossCheckQuestion`): `type` is required and one of `boolean | enum | number | string | datetime`. `allowed_values` is required (non-empty) for `enum` and forbidden for other types. The guard returns the same object without adding fields; it throws `CrossCheckQuestionContractError` with a `[rule: ...]` suffix. `allowed_values` is runtime-only and is not stored in `real_cases/` or `synthetic_cases/`.
+
 Semantic review contract (grey-zone reviewer, `scripts/core/semantic-review.ts`):
 
 - Purpose: a fixed, versioned contract for the optional LLM reviewer. The reviewer sees the original prompt and AURA's structured core analysis, so it judges the grey zone within AURA's frame. This task defines only types and schema validation. No adapter is called.
