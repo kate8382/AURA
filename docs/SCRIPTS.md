@@ -467,6 +467,8 @@ Additional case-level metadata for trial engines:
 
 Cross-check question contract (`scripts/core/cross-check-question.ts`, `assertCrossCheckQuestion`): `type` is required and one of `boolean | enum | number | string | datetime`. `allowed_values` is required (non-empty) for `enum` and forbidden for other types. The guard returns the same object without adding fields; it throws `CrossCheckQuestionContractError` with a `[rule: ...]` suffix. `allowed_values` is runtime-only and is not stored in `real_cases/` or `synthetic_cases/`.
 
+Cross-check answer contract (`scripts/core/cross-check-answer.ts`, `assertCrossCheckAnswer`): exactly four fields, `question_id` (matches `CrossCheckQuestion.id`), `raw_text` (string), `turn_index` (non-negative integer) and `timestamp` (strict ISO 8601 with a timezone). Extra fields such as `metadata` are rejected. Errors throw `CrossCheckAnswerContractError` with a `[rule: ...]` suffix. It is runtime-only and is not used by the case validators.
+
 Semantic review contract (grey-zone reviewer, `scripts/core/semantic-review.ts`):
 
 - Purpose: a fixed, versioned contract for the optional LLM reviewer. The reviewer sees the original prompt and AURA's structured core analysis, so it judges the grey zone within AURA's frame. This task defines only types and schema validation. No adapter is called.
