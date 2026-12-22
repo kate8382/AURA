@@ -249,6 +249,7 @@ This project operates under a dual/hybrid licensing model:
 - [docs/SIGNAL_IDS.md](docs/SIGNAL_IDS.md) — signal ID mapping and workflow.
 - [docs/AURA_CONCURRENCY.md](docs/AURA_CONCURRENCY.md) — parallel bulk I/O, concurrency options and determinism rules.
 - [docs/releases/](docs/releases/) — release notes.
+- [CHANGELOG.md](./CHANGELOG.md) — version history and unreleased changes.
 
 ## Contribution & Governance
 

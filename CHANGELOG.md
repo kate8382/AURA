@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Typed cross-check question contract with a `type` guard (`scripts/core/cross-check-question.ts`) ([#226](https://github.com/kate8382/AURA/issues/226), [PR #255](https://github.com/kate8382/AURA/pull/255)).
 - Typed cross-check answer contract with a closed four-field guard (`scripts/core/cross-check-answer.ts`) ([#227](https://github.com/kate8382/AURA/issues/227), [PR #256](https://github.com/kate8382/AURA/pull/256)).
+- Closed set of five cross-check validation statuses (`scripts/core/cross-check-validation-status.ts`) ([#228](https://github.com/kate8382/AURA/issues/228), [PR #258](https://github.com/kate8382/AURA/pull/258)).
 
 ## [0.3.0] - 2026-12-18
 

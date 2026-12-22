@@ -469,6 +469,8 @@ Cross-check question contract (`scripts/core/cross-check-question.ts`, `assertCr
 
 Cross-check answer contract (`scripts/core/cross-check-answer.ts`, `assertCrossCheckAnswer`): exactly four fields, `question_id` (non-empty string; it is not checked against a real question here, that comes in 1.7), `raw_text` (string, blank allowed), `turn_index` (non-negative integer) and `timestamp` (strict ISO 8601 with a timezone, a valid calendar date and clock time, and an offset within ±14:00). Extra fields such as `metadata` are rejected. Errors throw `CrossCheckAnswerContractError` with a `[rule: ...]` suffix. It is runtime-only and is not used by the case validators.
 
+Cross-check validation statuses (`scripts/core/cross-check-validation-status.ts`, `CROSS_CHECK_VALIDATION_STATUSES`): a closed list of `valid | ambiguous | evasion | refusal | invalid_format`. This is the only module that declares them. `ambiguous` does not count toward `evasion_attempts`. `invalid_format` is a technical parsing outcome, not a behavioural verdict. Follow-up for the dialogue/session layers (2.x, 4.1): on the first `invalid_format` (for example, "last week" for a `datetime` question), ask a clarifying question in a human format with an example such as `YYYY-MM-DD`. Do not block the user or count `evasion_attempts`.
+
 Semantic review contract (grey-zone reviewer, `scripts/core/semantic-review.ts`):
 
 - Purpose: a fixed, versioned contract for the optional LLM reviewer. The reviewer sees the original prompt and AURA's structured core analysis, so it judges the grey zone within AURA's frame. This task defines only types and schema validation. No adapter is called.
