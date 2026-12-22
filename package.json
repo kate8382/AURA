@@ -27,6 +27,7 @@
     "!config/trusted-keys/README.md",
     "schemas",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE",
     "DATA_LICENSE"
   ],
