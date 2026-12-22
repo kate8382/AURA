@@ -3,6 +3,7 @@ import path from 'path';
 import PolicyEvaluator from '../policy/evaluateDecision';
 import CrossCheckAdapter, { CrossCheckAdapter as CrossCheckAdapterClass } from '../policy/crossCheckAdapter';
 import type { CaseObj, CrossCheckRunResult } from '../policy/crossCheckAdapter';
+import type { CrossCheckAuditFields } from '../core/cross-check-audit';
 import type { Decision, TriggerProvenance } from '../policy/evaluateDecision';
 import { reorderCaseKeys } from '../core/utils';
 import { generateSignalIds } from './generate-trigger-weights';
