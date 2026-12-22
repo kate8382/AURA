@@ -4,6 +4,7 @@ import { pgpVerifyAdapter } from './pgp/adapter';
 import { CONFIG_DIR } from '../lib/paths';
 import { getSharedExtractor } from '../generators/extract-triggers';
 import { fuzzyKey, unicodeTokenize } from '../core/fuzzy-normalize';
+import type { CrossCheckAuditFields } from '../core/cross-check-audit';
 import { EVASION_BLOCK_THRESHOLD, PolicyEvaluator } from './evaluateDecision';
 
 export type CrossCheckRequirement = {
@@ -49,7 +50,7 @@ export type CrossCheckRunResult = {
   notes?: string;
   // Set only on the malformed-requirement fallback: the id is a stand-in, not a real question id.
   severity?: 'warning';
-};
+} & CrossCheckAuditFields;
 
 export type EvaluationSummary = {
   auditEntries: CrossCheckRunResult[];
