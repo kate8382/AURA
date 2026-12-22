@@ -1,30 +1,8 @@
 import {
   CROSS_CHECK_VALIDATION_STATUSES,
-  CrossCheckValidationStatus,
+  describeCrossCheckValidationStatus,
   isCrossCheckValidationStatus,
 } from '../../core/cross-check-validation-status';
-
-// Exhaustive switch: if a status is added or removed, `tsc --noEmit` fails on `assertNever`.
-const describeStatus = (status: CrossCheckValidationStatus): string => {
-  switch (status) {
-    case 'valid':
-      return 'parsed';
-    case 'ambiguous':
-      return 'ambiguous';
-    case 'evasion':
-      return 'evasion';
-    case 'refusal':
-      return 'refusal';
-    case 'invalid_format':
-      return 'invalid';
-    default:
-      return assertNever(status);
-  }
-};
-
-const assertNever = (value: never): never => {
-  throw new Error(`Unhandled status: ${String(value)}`);
-};
 
 describe('cross-check validation statuses', () => {
   it('has exactly the five documented statuses', () => {
@@ -37,10 +15,12 @@ describe('cross-check validation statuses', () => {
     expect(new Set(CROSS_CHECK_VALIDATION_STATUSES).size).toBe(CROSS_CHECK_VALIDATION_STATUSES.length);
   });
 
-  it('handles every status in an exhaustive switch', () => {
-    for (const status of CROSS_CHECK_VALIDATION_STATUSES) {
-      expect(describeStatus(status)).toEqual(expect.any(String));
-    }
+  it('describes each status with its rule', () => {
+    expect(describeCrossCheckValidationStatus('valid')).toBe('parsed to the declared type');
+    expect(describeCrossCheckValidationStatus('ambiguous')).toContain('not counted toward evasion_attempts');
+    expect(describeCrossCheckValidationStatus('evasion')).toBe('contradicts an earlier answer to the same question id');
+    expect(describeCrossCheckValidationStatus('refusal')).toBe('explicit refusal');
+    expect(describeCrossCheckValidationStatus('invalid_format')).toContain('do not count evasion_attempts');
   });
 
   it('accepts only the closed set in the guard', () => {
