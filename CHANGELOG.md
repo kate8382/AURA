@@ -1,0 +1,89 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Typed cross-check question contract with a `type` guard (`scripts/core/cross-check-question.ts`) ([#226](https://github.com/kate8382/AURA/issues/226), [PR #255](https://github.com/kate8382/AURA/pull/255)).
+- Typed cross-check answer contract with a closed four-field guard (`scripts/core/cross-check-answer.ts`) ([#227](https://github.com/kate8382/AURA/issues/227), [PR #256](https://github.com/kate8382/AURA/pull/256)).
+
+## [0.3.0] - 2026-12-18
+
+### Added
+
+- npm package `@kate8382/aura-engine@0.3.0` with a deterministic public API, `evaluateSecurity`, exported from the package root ([#157](https://github.com/kate8382/AURA/issues/157), [#158](https://github.com/kate8382/AURA/issues/158)).
+- Developer integration guide and quickstart example ([#159](https://github.com/kate8382/AURA/issues/159)).
+- `evaluateSecurityWithReviewer` and semantic adapter types. The reviewer is optional and can only raise severity ([#213](https://github.com/kate8382/AURA/issues/213), [#216](https://github.com/kate8382/AURA/pull/216)).
+- Default `config/policy.json` with `review_threshold`, `block_threshold` and a `review_triggers` floor ([#210](https://github.com/kate8382/AURA/issues/210), [PR #220](https://github.com/kate8382/AURA/pull/220)).
+- Semantic grey-zone layer: input and verdict contract, routing to the reviewer with fail-closed fallback, and a reference mock adapter ([#188](https://github.com/kate8382/AURA/issues/188), [#189](https://github.com/kate8382/AURA/issues/189), [#190](https://github.com/kate8382/AURA/issues/190)).
+- Compact semantic concept clusters for intent matching ([#152](https://github.com/kate8382/AURA/issues/152)).
+- Unicode-aware deterministic fuzzy normalizer and fuzzy matching in the scoring fallback ([#153](https://github.com/kate8382/AURA/issues/153), [#154](https://github.com/kate8382/AURA/issues/154)).
+- Answer scoring and dialogue tracking for evasion ([#155](https://github.com/kate8382/AURA/issues/155)).
+- Fail-closed review routing with the `conceptual_only` response constraint ([#156](https://github.com/kate8382/AURA/issues/156)).
+- Explicit no-results behaviour for cross-check ([#172](https://github.com/kate8382/AURA/issues/172)).
+
+### Changed
+
+- Broader access, fraud and manipulation trigger extraction, with false-positive regression tests ([#215](https://github.com/kate8382/AURA/issues/215), [PR #219](https://github.com/kate8382/AURA/pull/219)).
+- `build` emits `dist/` with declaration files, and the `exports` map exposes only the package root ([#158](https://github.com/kate8382/AURA/issues/158)).
+- Shared modules moved into `scripts/core/`, `scripts/validators/`, `scripts/generators/` and `scripts/policy/`. The repo root is resolved in one place ([#146](https://github.com/kate8382/AURA/issues/146), [#147](https://github.com/kate8382/AURA/issues/147), [#148](https://github.com/kate8382/AURA/issues/148), [#149](https://github.com/kate8382/AURA/issues/149), [#150](https://github.com/kate8382/AURA/issues/150)).
+- The npm package ships runtime files only (`*.bak` and example policy files are excluded) ([#221](https://github.com/kate8382/AURA/pull/221)).
+
+### Removed
+
+- Mock-flag bypass removed from the production cross-check adapters ([#144](https://github.com/kate8382/AURA/issues/144)).
+
+### Fixed
+
+- Resolved npm audit advisories in transitive dependencies ([#142](https://github.com/kate8382/AURA/issues/142)).
+
+## [0.2.0] - 2026-11-18
+
+### Added
+
+- `adapter:bounty-scope`: offline verification of bug bounty program metadata from local snapshots ([#87](https://github.com/kate8382/AURA/issues/87), [PR #90](https://github.com/kate8382/AURA/pull/90)).
+- `adapter:pgp-verify`: PGP signature verification against a static local allowlist ([#88](https://github.com/kate8382/AURA/issues/88), [PR #117](https://github.com/kate8382/AURA/pull/117)).
+- Policy-as-code validation of trusted PGP keys in CI (`npm run validate:keys`) ([#89](https://github.com/kate8382/AURA/issues/89), [PR #141](https://github.com/kate8382/AURA/pull/141)).
+- `real_cases` dataset and pipeline: source audit, provenance fields, licensing split and `NOTICE` attribution ([#78](https://github.com/kate8382/AURA/issues/78), [#79](https://github.com/kate8382/AURA/issues/79), [#80](https://github.com/kate8382/AURA/issues/80), [#81](https://github.com/kate8382/AURA/issues/81), [#82](https://github.com/kate8382/AURA/issues/82), [#83](https://github.com/kate8382/AURA/issues/83)).
+- `benign_cases` pipeline for safe and clarify cases ([PR #139](https://github.com/kate8382/AURA/pull/139)).
+- Versioned decision vocabulary, signal-catalog hash and action-type binding for signals ([#68](https://github.com/kate8382/AURA/issues/68), [#69](https://github.com/kate8382/AURA/issues/69)).
+- Declared-shape metadata and False Positive Rate (FPR) evaluation in the trial engine ([#70](https://github.com/kate8382/AURA/issues/70), [PR #104](https://github.com/kate8382/AURA/pull/104)).
+- Static validation and overlap detection for trigger configurations ([#38](https://github.com/kate8382/AURA/issues/38)).
+- Integration and regression tests for the recalc pipeline ([#36](https://github.com/kate8382/AURA/issues/36)).
+
+### Changed
+
+- `public_cases` renamed to `synthetic_cases` ([#106](https://github.com/kate8382/AURA/issues/106)).
+- Async bulk I/O, resource caching and bounded concurrency for large dataset evaluations ([#37](https://github.com/kate8382/AURA/issues/37)).
+- Per-case schema tightened with AJV validation, and CI fails on unexpected silent errors ([#35](https://github.com/kate8382/AURA/issues/35), [#39](https://github.com/kate8382/AURA/issues/39)).
+
+### Fixed
+
+- `updateCase()` calls are awaited, so persisted confidence is no longer stale ([#34](https://github.com/kate8382/AURA/issues/34)).
+
+## [0.1.0] - 2026-09-26
+
+### Added
+
+- Rule-based trigger extraction for scenarios ([PR #30](https://github.com/kate8382/AURA/pull/30)).
+- Normalized confidence scoring and retuned trigger weights ([PR #18](https://github.com/kate8382/AURA/pull/18)).
+- Golden and regression tests for extractor outputs.
+
+### Changed
+
+- Trigger-extraction logic hardened: windowed multi-token matching, merged duplicate `scoringCues`, and warnings for cross-trigger overlaps ([PR #33](https://github.com/kate8382/AURA/pull/33)).
+- `scripts/normalize-percases.ts`: unified repo-root resolution, `--apply-signal-ids` recomputes `signal_ids` from extracted triggers, and clearer error output.
+
+### Fixed
+
+- Tightened the `non-consensual pattern generation` regex so that `generate <number>` requires deceptive or mass-generation context.
+
+[Unreleased]: https://github.com/kate8382/AURA/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/kate8382/AURA/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/kate8382/AURA/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/kate8382/AURA/releases/tag/v0.1.0
