@@ -208,6 +208,13 @@ $$\text{confidence} = 1 - e^{-0.3 \times 3.0} \approx 1 - e^{-0.75} \approx 0.59
       schema, algorithm policy, limits and the key-addition procedure, and
       `scripts/policy/pgp/` for the implementation.
 
+    - `cross_check_audit` record shapes: one schema, `schemas/cross-check-audit-schema.json`, accepts all three forms. Every field below except `id`, `verifier`, `result`, `ok`, `weight_applied` and `ts` is optional, so legacy entries stay valid.
+      1. No-results entry: `{ "status": "no_results", "reason": string, "confidence_action": "kept" | "recalculated" }`. `additionalProperties` is `false`.
+      2. Run entry (`CrossCheckRunResult`): `id`, `verifier` (`adapter:<name>`, `system`, or `dialogue`), `result` (`null` or any JSON value), `ok`, `weight_applied`, `ts`, and optional `notes`, `severity` (`"warning"`), `parsed_value` (`string | number | boolean`), `validation_status` (one of the five `CROSS_CHECK_VALIDATION_STATUSES`), `extracted_signals` (`signal_ids`), `weight_delta` (number).
+      3. PGP entry: a run entry with `verifier: "adapter:pgp-verify"`, where `result` must match the `PgpAuditResult` shape (enums from `scripts/policy/pgp/types.ts`).
+      Runtime-only fields are never written to the top level of stored case files in `real_cases/` or `synthetic_cases/`.
+      Follow-up for layers `2.x` and `4.1`: `invalid_format` is a parsing outcome, not a behavioural verdict. On the first `invalid_format` (for example, "last week" for a `datetime` question), ask a clarifying question in a human format with an example such as `YYYY-MM-DD`. Do not block the user or count `evasion_attempts`.
+
     - Answer scoring and dialogue tracking (`CrossCheckAdapter.evaluateCrossChecks`): each
       `cross_check.history` item may carry `question_id` and `answer`. The adapter runs the
       injected extractor (the full pipeline: Unicode tokens, `fuzzyKey`, CJK n-grams) on each
