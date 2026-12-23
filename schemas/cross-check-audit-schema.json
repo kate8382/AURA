@@ -1,0 +1,193 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "AURA cross_check_audit record schema",
+  "description": "One schema for every record shape in cross_check_audit: the no-results record (v0.3.0, #172), the run record with optional typed fields (#229), and the pgp-verify run record whose result is a PgpAuditResult. Each stored case file is validated against per-case-schema.json; this schema validates one audit record.",
+  "oneOf": [
+    { "$ref": "#/definitions/noResultsRecord" },
+    { "$ref": "#/definitions/runRecord" }
+  ],
+  "definitions": {
+    "timestamp": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$",
+      "description": "ISO 8601 UTC timestamp, as written by Date.prototype.toISOString()."
+    },
+    "noResultsRecord": {
+      "type": "object",
+      "description": "Written by recalc_confidence.ts when a case has no cross_check.questions.",
+      "required": ["status", "reason", "confidence_action"],
+      "additionalProperties": false,
+      "properties": {
+        "status": { "const": "no_results" },
+        "reason": { "type": "string", "minLength": 1 },
+        "confidence_action": { "enum": ["kept", "recalculated"] }
+      }
+    },
+    "runRecord": {
+      "type": "object",
+      "description": "Written by CrossCheckAdapter for each requirement. Typed fields are optional so records written before v0.4.0 stay valid. When verifier is adapter:pgp-verify, result must match pgpAuditResult.",
+      "required": ["id", "verifier", "result", "ok", "weight_applied", "ts"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "verifier": { "type": "string", "pattern": "^(adapter:[a-z0-9][a-z0-9-]*|system|dialogue)$" },
+        "result": {
+          "description": "Adapter-specific payload. Any JSON value, including null for adapters that did not answer."
+        },
+        "ok": { "type": "boolean" },
+        "weight_applied": { "type": "number" },
+        "ts": { "$ref": "#/definitions/timestamp" },
+        "notes": { "type": "string" },
+        "severity": { "const": "warning" },
+        "parsed_value": { "type": ["string", "number", "boolean"] },
+        "validation_status": {
+          "enum": ["valid", "ambiguous", "evasion", "refusal", "invalid_format"]
+        },
+        "extracted_signals": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "weight_delta": { "type": "number" }
+      },
+      "if": {
+        "properties": { "verifier": { "const": "adapter:pgp-verify" } },
+        "required": ["verifier"]
+      },
+      "then": {
+        "properties": { "result": { "$ref": "#/definitions/pgpAuditResult" } }
+      }
+    },
+    "pgpAuditResult": {
+      "type": "object",
+      "description": "Mirrors PgpAuditResult in scripts/policy/pgp/types.ts. Enum lists are checked against that file by the schema test.",
+      "required": [
+        "mode",
+        "verification_status",
+        "key_id",
+        "fingerprint",
+        "signing_key_fingerprint",
+        "signer_identity",
+        "expected_signer_matched",
+        "signature_count",
+        "trusted_signers",
+        "trust_store_entries",
+        "trust_store_reason",
+        "trust_store_detail",
+        "reason",
+        "checked_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "mode": { "enum": ["detached", "cleartext", null] },
+        "verification_status": {
+          "enum": [
+            "verified",
+            "invalid_input",
+            "input_too_large",
+            "malformed_signature",
+            "unsupported_signature_type",
+            "disallowed_algorithm",
+            "invalid_signature",
+            "untrusted_signer",
+            "no_active_trusted_key",
+            "expected_signer_mismatch",
+            "trust_store_error",
+            "internal_error"
+          ]
+        },
+        "key_id": { "type": ["string", "null"] },
+        "fingerprint": { "type": ["string", "null"] },
+        "signing_key_fingerprint": { "type": ["string", "null"] },
+        "signer_identity": { "type": ["string", "null"] },
+        "expected_signer_matched": { "type": ["boolean", "null"] },
+        "signature_count": { "type": "integer", "minimum": 0 },
+        "trusted_signers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["signature_index", "fingerprint", "key_id", "signing_key_fingerprint", "signer_identity"],
+            "additionalProperties": false,
+            "properties": {
+              "signature_index": { "type": "integer", "minimum": 0 },
+              "fingerprint": { "type": "string" },
+              "key_id": { "type": "string" },
+              "signing_key_fingerprint": { "type": ["string", "null"] },
+              "signer_identity": { "type": "string" }
+            }
+          }
+        },
+        "trust_store_entries": { "type": "integer", "minimum": 0 },
+        "trust_store_reason": {
+          "enum": [
+            "store_dir_not_found",
+            "store_dir_symlink",
+            "store_dir_unreadable",
+            "manifest_missing",
+            "manifest_too_large",
+            "manifest_unreadable",
+            "manifest_invalid_json",
+            "manifest_invalid",
+            "key_file_missing",
+            "key_file_not_regular",
+            "key_file_symlink",
+            "key_file_escapes_store",
+            "key_file_too_large",
+            "key_file_unreadable",
+            "key_not_public",
+            "key_unparseable",
+            "fingerprint_mismatch",
+            "key_algorithm_disallowed",
+            "duplicate_fingerprint",
+            "duplicate_key_id",
+            "duplicate_key_file",
+            "unreferenced_key_file",
+            "unexpected_error",
+            null
+          ]
+        },
+        "trust_store_detail": { "type": ["string", "null"] },
+        "reason": {
+          "enum": [
+            "ok",
+            "missing_canonical_fields",
+            "mixed_input_modes",
+            "unexpected_field_type",
+            "empty_field",
+            "field_too_large",
+            "expected_signer_too_long",
+            "signature_not_armored",
+            "signature_unparseable",
+            "cleartext_unparseable",
+            "no_signature_packets",
+            "signature_count_mismatch",
+            "unsupported_signature_type",
+            "disallowed_hash_algorithm",
+            "disallowed_public_key_algorithm",
+            "disallowed_curve",
+            "rsa_key_too_small",
+            "signature_digest_mismatch",
+            "issuer_not_in_store",
+            "signer_disabled",
+            "signer_outside_manifest_window",
+            "signer_key_not_yet_valid",
+            "signer_key_revoked",
+            "signer_key_expired",
+            "signer_key_invalid",
+            "signer_subkey_revoked",
+            "signer_subkey_expired",
+            "signer_subkey_binding_invalid",
+            "signer_algorithm_not_allowed",
+            "ambiguous_signer",
+            "expected_signer_mismatch",
+            "no_usable_trusted_key",
+            "trust_store_unavailable",
+            "trust_store_invalid",
+            "library_error",
+            "unexpected_error"
+          ]
+        },
+        "checked_at": { "$ref": "#/definitions/timestamp" }
+      }
+    }
+  }
+}
