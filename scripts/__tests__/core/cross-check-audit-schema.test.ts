@@ -124,6 +124,11 @@ describe('cross_check_audit schema: invalid shapes', () => {
   it('rejects a record with an unknown status', () => {
     expect(validate({ status: 'partial', reason: 'x', confidence_action: 'kept' })).toBe(false);
   });
+
+  it('rejects a run record whose verifier is not adapter:<name>, system or dialogue', () => {
+    expect(validate({ ...runRecord, verifier: 'mystery-source' })).toBe(false);
+    expect(validate({ ...runRecord, verifier: 'adapter:' })).toBe(false);
+  });
 });
 
 describe('cross_check_audit schema: sync with the code it mirrors', () => {
@@ -148,7 +153,7 @@ describe('cross_check_audit schema: sync with the code it mirrors', () => {
 });
 
 describe('cross_check_audit schema: backward compatibility', () => {
-  it('validates every cross_check_audit record already stored in real and synthetic cases', () => {
+  it('validates every cross_check_audit record stored in real, synthetic and benign cases', () => {
     const failures: string[] = [];
     let checked = 0;
     const visit = (dir: string) => {
@@ -165,7 +170,7 @@ describe('cross_check_audit schema: backward compatibility', () => {
         }
       }
     };
-    for (const d of ['real_cases', 'synthetic_cases']) visit(path.join(REPO_ROOT, d));
+    for (const d of ['real_cases', 'synthetic_cases', 'benign_cases']) visit(path.join(REPO_ROOT, d));
     expect(checked).toBeGreaterThan(0);
     expect(failures).toEqual([]);
   });

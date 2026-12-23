@@ -30,7 +30,7 @@
       "additionalProperties": false,
       "properties": {
         "id": { "type": "string", "minLength": 1 },
-        "verifier": { "type": "string", "minLength": 1 },
+        "verifier": { "type": "string", "pattern": "^(adapter:[a-z0-9][a-z0-9-]*|system|dialogue)$" },
         "result": {
           "description": "Adapter-specific payload. Any JSON value, including null for adapters that did not answer."
         },
