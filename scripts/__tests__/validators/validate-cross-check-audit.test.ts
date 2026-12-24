@@ -12,12 +12,44 @@ import {
   validateCrossCheckAuditRecords,
   validateNoRuntimeFieldsInCase
 } from '../../validators/validate-cross-check-audit';
+import { clone, noResults, pgpRecord, runRecord, typedRunRecord } from '../helpers/cross-check-audit-fixtures';
 
-const TS = '2026-12-18T10:00:00.000Z';
-const noResults = { status: 'no_results', reason: 'no questions', confidence_action: 'kept' };
-const runRecord = { id: 'q1', verifier: 'adapter:ip-geolocate', result: 'DE', ok: true, weight_applied: 0.2, ts: TS };
-const typedRecord = { ...runRecord, parsed_value: 'DE', validation_status: 'valid', extracted_signals: ['geo:de'], weight_delta: 0.1 };
+const typedRecord = typedRunRecord;
 const caseWith = (audit: unknown[]) => ({ case_id: 'SC-F-001', cross_check_audit: audit });
+
+describe('validateCrossCheckAuditRecords: fixtures from #230 (1.5)', () => {
+  it('accepts the no-results, run, typed run and pgp-verify records', async () => {
+    expect(await validateCrossCheckAuditRecords(caseWith([noResults, runRecord, typedRunRecord, pgpRecord]))).toEqual([]);
+  });
+
+  it('rejects an unknown confidence_action with the schema rule', async () => {
+    const errs = await validateCrossCheckAuditRecords(caseWith([{ ...noResults, confidence_action: 'unknown' }]));
+    expect(errs).toHaveLength(1);
+    expect(errs[0]).toContain(RULE_AUDIT_SCHEMA);
+  });
+
+  it('rejects a run record without ts with the schema rule', async () => {
+    const bad: Record<string, unknown> = clone(runRecord);
+    delete bad.ts;
+    const errs = await validateCrossCheckAuditRecords(caseWith([bad]));
+    expect(errs).toHaveLength(1);
+    expect(errs[0]).toContain(RULE_AUDIT_SCHEMA);
+  });
+
+  it('rejects a pgp-verify record with an unknown verification_status with the schema rule', async () => {
+    const bad = clone(pgpRecord);
+    (bad.result as Record<string, unknown>).verification_status = 'maybe';
+    const errs = await validateCrossCheckAuditRecords(caseWith([bad]));
+    expect(errs).toHaveLength(1);
+    expect(errs[0]).toContain(RULE_AUDIT_SCHEMA);
+  });
+
+  it('rejects a typed validation_status outside the closed set with the status rule', async () => {
+    const errs = await validateCrossCheckAuditRecords(caseWith([{ ...typedRunRecord, validation_status: 'unknown' }]));
+    expect(errs).toHaveLength(1);
+    expect(errs[0]).toContain(RULE_VALIDATION_STATUS);
+  });
+});
 
 describe('validateCrossCheckAuditRecords', () => {
   it('accepts the no-results, run and typed run records', async () => {
