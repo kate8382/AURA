@@ -59,6 +59,7 @@ benign_cases/
 - `npm run validate` and `npm run validate:real` read only `synthetic_cases/` and `real_cases/`.
   `npm run validate:benign` reads only `benign_cases/`. Attack metrics (FPR/TPR) must be computed on
   the attack folders, not on `benign_cases/`.
+- Runtime keys (`answer`, `parsed_value`, `validation_status`, `extracted_signals`, `weight_delta`) are never allowed at the top level of a case file; they belong only to `cross_check_audit` records and are rejected by the `no-runtime-fields-in-case-files` rule.
 - Write guard: `benign_cases/real/` requires `--allow-real-write`, the same as `real_cases/`.
 
 ## 2. Generate a template
