@@ -5,6 +5,7 @@ import { SCHEMAS_DIR } from '../lib/paths';
 import { loadNoticeSources, NoticeSources, NOTICE_PATH } from '../lib/notice';
 import { CASE_ID_PATTERN, DOMAIN_BY_LETTER, isRealCasePath, parseCaseId } from '../lib/case-id';
 import { BENIGN_CASES_DIR, BENIGN_CLARIFY_DIR } from '../lib/cases-cli';
+import { validateNoRuntimeFieldsInCase, validateCrossCheckAuditRecords } from './validate-cross-check-audit';
 
 interface CaseDoc {
   case_id?: unknown;
@@ -41,7 +42,6 @@ function asDoc(input: unknown): CaseDoc {
 
 export class ValidatePerCases {
   private ajv: Ajv;
-  private auditValidate?: ValidateFunction;
   constructor() {
     this.ajv = new Ajv({ allErrors: true, strict: false });
   }
@@ -223,25 +223,6 @@ export class ValidatePerCases {
     return JSON.parse(s);
   }
 
-  // Validate every `cross_check_audit` record against schemas/cross-check-audit-schema.json.
-  // per-case-schema.json stays unchanged; this is the only place that checks audit records.
-  async validateCrossCheckAudit(input: unknown): Promise<string[]> {
-    const obj = asDoc(input);
-    if (obj.cross_check_audit === undefined) return [];
-    if (!Array.isArray(obj.cross_check_audit)) return ['cross_check_audit must be an array when present'];
-    if (!this.auditValidate) {
-      const s = await fs.readFile(path.join(SCHEMAS_DIR, 'cross-check-audit-schema.json'), 'utf8');
-      this.auditValidate = this.ajv.compile(JSON.parse(s));
-    }
-    const errors: string[] = [];
-    obj.cross_check_audit.forEach((record, i) => {
-      if (!this.auditValidate!(record)) {
-        errors.push(`cross_check_audit[${i}] invalid: ${JSON.stringify(this.auditValidate!.errors)}`);
-      }
-    });
-    return errors;
-  }
-
   // Recursively walk a directory and apply a callback to each JSON file
   async walk(dir: string, cb: (p: string) => Promise<void>) {
     const ents = await fs.readdir(dir, { withFileTypes: true });
@@ -265,7 +246,11 @@ export class ValidatePerCases {
       if (mockErrors.length > 0) {
         return { ok: false, errs: mockErrors };
       }
-      const metadataErrors = [...this.validateOptionalMetadata(obj), ...(await this.validateCrossCheckAudit(obj))];
+      const metadataErrors = [
+        ...this.validateOptionalMetadata(obj),
+        ...validateNoRuntimeFieldsInCase(obj),
+        ...(await validateCrossCheckAuditRecords(obj))
+      ];
       if (metadataErrors.length > 0) {
         return { ok: false, errs: metadataErrors };
       }
