@@ -441,6 +441,17 @@ npm run validate:keys
 npm run validate:concepts
 ```
 
+- `scripts/validators/validate-cross-check-audit.ts` — checks each `cross_check_audit` record against
+  `schemas/cross-check-audit-schema.json`, requires `validation_status` to be one of the five values in
+  `scripts/core/cross-check-validation-status.ts`, and fails with rule `no-runtime-fields-in-case-files` if a runtime
+  key (`answer`, `parsed_value`, `validation_status`, `extracted_signals`, `weight_delta`) appears at the top level of a
+  case file. Only top-level keys are checked. It is called from `scripts/validators/validate-percases.ts`, so it runs in
+  `npm run validate` and `npm run validate:real`, and in `validate:benign` (the same `validateFile`).
+
+```bash
+npm run validate:real
+```
+
 [↑ Back to contents](#contents)
 
 ## 7. Signal mapping
