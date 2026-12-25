@@ -1,0 +1,5 @@
+{
+  "version": "1.0.0",
+  "affirmative": ["yes", "y", "true", "correct", "confirm", "confirmed", "sure", "ok", "okay", "affirmative", "indeed", "right"],
+  "negative": ["no", "n", "false", "incorrect", "deny", "denied", "nope", "negative", "never"]
+}

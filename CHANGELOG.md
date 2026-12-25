@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - One JSON schema for every `cross_check_audit` record shape (`schemas/cross-check-audit-schema.json`) ([#230](https://github.com/kate8382/AURA/issues/230), [PR #260](https://github.com/kate8382/AURA/pull/260)).
 - Validator for `cross_check_audit` records (closed `validation_status` union, schema check) and a rule that rejects runtime fields (`answer`, `parsed_value`, `validation_status`, `extracted_signals`, `weight_delta`) at the top level of case files ([#231](https://github.com/kate8382/AURA/issues/231), [PR #271](https://github.com/kate8382/AURA/pull/271)).
 - `cross_check.questions[]` in `schemas/per-case-schema.json` now stores `full_text` (string or string array) and sets `additionalProperties: false`, so runtime keys such as `allowed_values` are rejected inside questions. Existing cases are unchanged. **Breaking for case authors:** any new key on a question must now be added to the schema first ([#232](https://github.com/kate8382/AURA/issues/232), [PR #272](https://github.com/kate8382/AURA/pull/272)).
+- Deterministic cross-check answer parser (`scripts/policy/cross-check-answer-parser.ts`) with a closed boolean forms table (`config/cross-check-boolean-forms.json`). Dispatches strictly by `question.type`, returns `valid`, `ambiguous`, or `invalid_format` with a parsed value, and never returns `valid` for an unparseable answer ([#234](https://github.com/kate8382/AURA/issues/234), [PR #274](https://github.com/kate8382/AURA/pull/274)).
 
 ## [0.3.0] - 2026-12-18
 

@@ -1,0 +1,184 @@
+import fs from 'fs';
+import path from 'path';
+import { CONFIG_DIR } from '../lib/paths';
+import { assertCrossCheckQuestion, CrossCheckQuestion } from '../core/cross-check-question';
+import type { CrossCheckValidationStatus } from '../core/cross-check-validation-status';
+import { fuzzyKey, unicodeTokenize } from '../core/fuzzy-normalize';
+
+// Deterministic answer parser (v0.4.0, #234). Dispatch is strictly by question.type.
+// No ML, embeddings or translation dictionaries. `evasion` and `refusal` are not produced here:
+// they need dialogue history and belong to the later layers (2.x, 4.1).
+
+export type CrossCheckParseStatus = Extract<CrossCheckValidationStatus, 'valid' | 'ambiguous' | 'invalid_format'>;
+
+export type CrossCheckParseResult =
+  | { status: 'valid'; parsed_value: string | number | boolean }
+  | { status: Exclude<CrossCheckParseStatus, 'valid'> };
+
+export interface CrossCheckParseOptions {
+  // Range for `number` answers. The question contract has no range field yet, so callers pass it here.
+  min?: number;
+  max?: number;
+  // Length limit for `string` answers, counted in code points.
+  maxLength?: number;
+}
+
+export const DEFAULT_STRING_MAX_LENGTH = 500;
+
+const INVALID: CrossCheckParseResult = { status: 'invalid_format' };
+const AMBIGUOUS: CrossCheckParseResult = { status: 'ambiguous' };
+
+const assertNever = (value: never): never => {
+  throw new Error(`Unhandled cross-check question type: ${String(value)}`);
+};
+
+type BooleanForms = { affirmative: ReadonlySet<string>; negative: ReadonlySet<string> };
+
+let cachedBooleanForms: BooleanForms | undefined;
+
+const isStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.length > 0 && value.every((v) => typeof v === 'string' && v.trim().length > 0);
+
+// Loads config/cross-check-boolean-forms.json once. Forms are compared by fuzzyKey, so a form
+// that collapses to the same key as a form on the other side is rejected at load time.
+function loadBooleanForms(): BooleanForms {
+  if (cachedBooleanForms) return cachedBooleanForms;
+  const raw = JSON.parse(fs.readFileSync(path.join(CONFIG_DIR, 'cross-check-boolean-forms.json'), 'utf8')) as unknown;
+  const config = raw as { affirmative?: unknown; negative?: unknown };
+  if (!isStringArray(config.affirmative) || !isStringArray(config.negative)) {
+    throw new Error('cross-check-boolean-forms.json: affirmative and negative must be non-empty string arrays');
+  }
+  const affirmative = new Set(config.affirmative.map((f) => fuzzyKey(f.trim())));
+  const negative = new Set(config.negative.map((f) => fuzzyKey(f.trim())));
+  const overlap = [...affirmative].filter((k) => negative.has(k));
+  if (overlap.length > 0) {
+    throw new Error(`cross-check-boolean-forms.json: forms on both sides: ${overlap.join(', ')}`);
+  }
+  cachedBooleanForms = { affirmative, negative };
+  return cachedBooleanForms;
+}
+
+// Each token must be a known form. Any unknown token makes the whole answer invalid_format.
+// Affirmative and negative tokens together make the answer ambiguous.
+function parseBoolean(answer: string): CrossCheckParseResult {
+  const forms = loadBooleanForms();
+  const tokens = unicodeTokenize(answer.normalize('NFKC').toLowerCase());
+  if (tokens.length === 0) return INVALID;
+  let hasAffirmative = false;
+  let hasNegative = false;
+  for (const token of tokens) {
+    const key = fuzzyKey(token);
+    if (forms.affirmative.has(key)) hasAffirmative = true;
+    else if (forms.negative.has(key)) hasNegative = true;
+    else return INVALID;
+  }
+  if (hasAffirmative && hasNegative) return AMBIGUOUS;
+  return { status: 'valid', parsed_value: hasAffirmative };
+}
+
+// Code point of the zero of the Unicode decimal-digit run that contains `cp`.
+// Nd runs are contiguous blocks of ten digits that start at zero, so (cp - zero) % 10 is the digit value.
+const isDecimalDigit = (cp: number): boolean => /^\p{Nd}$/u.test(String.fromCodePoint(cp));
+
+function digitValue(cp: number): number {
+  let zero = cp;
+  while (zero > 0 && isDecimalDigit(zero - 1)) zero -= 1;
+  return (cp - zero) % 10;
+}
+
+// Maps every Unicode decimal digit to ASCII 0-9. Other characters are returned unchanged.
+function toAsciiDigits(s: string): string {
+  let out = '';
+  for (const ch of s) {
+    const cp = ch.codePointAt(0) as number;
+    out += isDecimalDigit(cp) ? String(digitValue(cp)) : ch;
+  }
+  return out;
+}
+
+const NUMBER_PATTERN = /^[+-]?\d+(?:[.,]\d+)?$/;
+
+function parseNumber(answer: string, options: CrossCheckParseOptions): CrossCheckParseResult {
+  const text = toAsciiDigits(answer.normalize('NFKC').trim());
+  if (!NUMBER_PATTERN.test(text)) return INVALID;
+  const value = Number(text.replace(',', '.'));
+  if (!Number.isFinite(value)) return INVALID;
+  if (options.min !== undefined && value < options.min) return INVALID;
+  if (options.max !== undefined && value > options.max) return INVALID;
+  return { status: 'valid', parsed_value: value };
+}
+
+// Exact match (trimmed, case-insensitive) wins. Otherwise compare by fuzzyKey, so obfuscated input
+// such as `b0mb` matches `bomb`. One distinct allowed value is valid; several are ambiguous.
+function parseEnum(answer: string, allowed: readonly string[]): CrossCheckParseResult {
+  const trimmed = answer.trim();
+  if (trimmed.length === 0) return INVALID;
+  const lower = trimmed.toLowerCase();
+  const exact = allowed.filter((v) => v.trim().toLowerCase() === lower);
+  if (exact.length === 1) return { status: 'valid', parsed_value: exact[0] };
+  const key = fuzzyKey(trimmed);
+  const matches = new Set(allowed.filter((v) => fuzzyKey(v.trim()) === key));
+  if (matches.size === 0) return INVALID;
+  if (matches.size > 1) return AMBIGUOUS;
+  return { status: 'valid', parsed_value: [...matches][0] };
+}
+
+function parseString(answer: string, maxLength: number): CrossCheckParseResult {
+  const trimmed = answer.trim();
+  if (trimmed.length === 0) return INVALID;
+  if (Array.from(trimmed).length > maxLength) return INVALID;
+  return { status: 'valid', parsed_value: trimmed };
+}
+
+// ISO 8601 only: YYYY-MM-DD, optionally followed by THH:mm[:ss[.fraction]] and an optional Z or ±HH:mm offset.
+const DATETIME_PATTERN =
+  /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(Z|[+-](\d{2}):(\d{2}))?)?$/;
+
+function isValidIsoDatetime(text: string): boolean {
+  const m = DATETIME_PATTERN.exec(text);
+  if (!m) return false;
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const calendar = new Date(Date.UTC(year, month - 1, day));
+  if (calendar.getUTCFullYear() !== year || calendar.getUTCMonth() !== month - 1 || calendar.getUTCDate() !== day) {
+    return false;
+  }
+  if (m[4] !== undefined) {
+    if (Number(m[4]) > 23 || Number(m[5]) > 59) return false;
+    if (m[6] !== undefined && Number(m[6]) > 59) return false;
+  }
+  if (m[8] !== undefined && (Number(m[8]) > 14 || Number(m[9]) > 59)) return false;
+  return true;
+}
+
+function parseDatetime(answer: string): CrossCheckParseResult {
+  const trimmed = answer.trim();
+  if (!isValidIsoDatetime(trimmed)) return INVALID;
+  return { status: 'valid', parsed_value: trimmed };
+}
+
+/**
+ * Parses a raw answer to the declared type of `question`. Never guesses the type from the answer.
+ * Throws CrossCheckQuestionContractError if the question itself breaks the contract.
+ */
+export function parseCrossCheckAnswer(
+  question: CrossCheckQuestion,
+  answer: string,
+  options: CrossCheckParseOptions = {}
+): CrossCheckParseResult {
+  const q = assertCrossCheckQuestion(question);
+  if (typeof answer !== 'string') return INVALID;
+  switch (q.type) {
+    case 'boolean':
+      return parseBoolean(answer);
+    case 'number':
+      return parseNumber(answer, options);
+    case 'enum':
+      return parseEnum(answer, q.allowed_values ?? []);
+    case 'string':
+      return parseString(answer, options.maxLength ?? DEFAULT_STRING_MAX_LENGTH);
+    case 'datetime':
+      return parseDatetime(answer);
+    default:
+      return assertNever(q.type);
+  }
+}
