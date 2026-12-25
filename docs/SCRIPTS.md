@@ -541,7 +541,7 @@ Rules:
 
 - Dispatch is strictly by `question.type`. The parser never guesses the type from the answer text. The question is checked with `assertCrossCheckQuestion` first.
 - `boolean`: every token is matched through `fuzzyKey`. Any unknown token gives `invalid_format`. Affirmative and negative tokens together give `ambiguous`. Otherwise the result is `valid` with `true` or `false`.
-- `number`: ASCII or any Unicode decimal digit (`\p{Nd}`), with an optional sign and a `.` or `,` decimal separator. The range is checked only when `options.min`/`max` is passed (inclusive). Out of range gives `invalid_format`.
+- `number`: ASCII or any Unicode decimal digit (`\p{Nd}`), with an optional sign and a `.` or `,` decimal separator. `\p{Nd}` is used instead of `\p{N}` because `\p{N}` also matches fractions and Roman numerals (`½`, `Ⅻ`), which cannot be mapped to a decimal value safely. A thousands separator (`1,000`, `1.000,5`) is rejected as `invalid_format` rather than truncated. Answers with more than 15 digits are rejected to avoid precision loss. The range is checked only when `options.min`/`max` is passed (inclusive). Out of range gives `invalid_format`.
 - `enum`: exact trimmed match first, then `fuzzyKey` match against `allowed_values`. Zero matches give `invalid_format`, more than one distinct match gives `ambiguous`, and exactly one gives `valid` with the canonical value.
 - `string`: non-empty after `trim()` and at most `options.maxLength` code points (default 500). Longer answers give `invalid_format` and are never truncated.
 - `datetime`: ISO 8601 only (date, optional time, optional offset). Calendar dates are checked. Any other format gives `invalid_format`.

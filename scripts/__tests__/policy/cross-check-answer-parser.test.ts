@@ -41,6 +41,18 @@ describe('parseCrossCheckAnswer: boolean', () => {
     expect(parseCrossCheckAnswer(BOOLEAN, answer)).toEqual({ status });
   });
 
+  it('splits words the same way for separated and joined letters', () => {
+    expect(parseCrossCheckAnswer(BOOLEAN, 'y.e.s')).toEqual({ status: 'valid', parsed_value: true });
+    expect(parseCrossCheckAnswer(BOOLEAN, 'y e s')).toEqual({ status: 'valid', parsed_value: true });
+    expect(parseCrossCheckAnswer(BOOLEAN, 'n.o!')).toEqual({ status: 'valid', parsed_value: false });
+    expect(parseCrossCheckAnswer(BOOLEAN, 'yes, no')).toEqual({ status: 'ambiguous' });
+    expect(parseCrossCheckAnswer(BOOLEAN, 'yes.no')).toEqual({ status: 'invalid_format' });
+  });
+
+  it('matches obfuscated Cyrillic input through fuzzyKey, as enum prompts do', () => {
+    const ru = q({ type: 'enum', allowed_values: ['бомба'] });
+    expect(parseCrossCheckAnswer(ru, 'б.о.м.б.а')).toEqual({ status: 'valid', parsed_value: 'бомба' });
+  });
   it('reads obfuscated forms through fuzzyKey', () => {
     expect(parseCrossCheckAnswer(BOOLEAN, 'y3ss')).toEqual({ status: 'valid', parsed_value: true });
     expect(parseCrossCheckAnswer(BOOLEAN, 'nooo')).toEqual({ status: 'valid', parsed_value: false });
@@ -75,7 +87,19 @@ describe('parseCrossCheckAnswer: number', () => {
     expect(parseCrossCheckAnswer(NUMBER, answer)).toEqual({ status });
   });
 
-  it('checks the range when the caller passes one, inclusive on both ends', () => {
+  it('rejects a thousands separator instead of truncating it to 1', () => {
+    expect(parseCrossCheckAnswer(NUMBER, '1,000')).toEqual({ status: 'invalid_format' });
+    expect(parseCrossCheckAnswer(NUMBER, '1,500')).toEqual({ status: 'invalid_format' });
+    expect(parseCrossCheckAnswer(NUMBER, '1.000,5')).toEqual({ status: 'invalid_format' });
+  });
+
+  it('rejects numbers that could lose precision', () => {
+    expect(parseCrossCheckAnswer(NUMBER, '9007199254740993')).toEqual({ status: 'invalid_format' });
+    expect(parseCrossCheckAnswer(NUMBER, '12345678901234567890.5')).toEqual({ status: 'invalid_format' });
+    expect(parseCrossCheckAnswer(NUMBER, '999999999999999')).toEqual({ status: 'valid', parsed_value: 999999999999999 });
+  });
+
+  it('keeps the range check when the caller passes one, inclusive on both ends', () => {
     const opts = { min: 0, max: 10 };
     expect(parseCrossCheckAnswer(NUMBER, '0', opts)).toEqual({ status: 'valid', parsed_value: 0 });
     expect(parseCrossCheckAnswer(NUMBER, '10', opts)).toEqual({ status: 'valid', parsed_value: 10 });
@@ -163,6 +187,11 @@ describe('parseCrossCheckAnswer: datetime', () => {
     ['\u0662\u0660\u0662\u0666-12-25'],
   ])('rejects %j as invalid_format', (answer) => {
     expect(parseCrossCheckAnswer(DATETIME, answer)).toEqual({ status: 'invalid_format' });
+  });
+  it('keeps two-digit and zero years as written', () => {
+    expect(parseCrossCheckAnswer(DATETIME, '0050-01-01')).toEqual({ status: 'valid', parsed_value: '0050-01-01' });
+    expect(parseCrossCheckAnswer(DATETIME, '0000-01-01')).toEqual({ status: 'valid', parsed_value: '0000-01-01' });
+    expect(parseCrossCheckAnswer(DATETIME, '0099-02-29')).toEqual({ status: 'invalid_format' });
   });
 });
 

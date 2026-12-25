@@ -3,7 +3,7 @@ import path from 'path';
 import { CONFIG_DIR } from '../lib/paths';
 import { assertCrossCheckQuestion, CrossCheckQuestion } from '../core/cross-check-question';
 import type { CrossCheckValidationStatus } from '../core/cross-check-validation-status';
-import { fuzzyKey, unicodeTokenize } from '../core/fuzzy-normalize';
+import { fuzzyKey } from '../core/fuzzy-normalize';
 
 // Deterministic answer parser (v0.4.0, #234). Dispatch is strictly by question.type.
 // No ML, embeddings or translation dictionaries. `evasion` and `refusal` are not produced here:
@@ -58,16 +58,26 @@ function loadBooleanForms(): BooleanForms {
   return cachedBooleanForms;
 }
 
-// Each token must be a known form. Any unknown token makes the whole answer invalid_format.
-// Affirmative and negative tokens together make the answer ambiguous.
+// Splits the answer into words on whitespace and light punctuation. Each word is then compared with
+// fuzzyKey, the same normalizer used for enum values and prompts, so `y.e.s` and `y e s` resolve the same way.
+// Any word that is not a known form makes the whole answer invalid_format.
+// Affirmative and negative words together make the answer ambiguous.
 function parseBoolean(answer: string): CrossCheckParseResult {
   const forms = loadBooleanForms();
-  const tokens = unicodeTokenize(answer.normalize('NFKC').toLowerCase());
-  if (tokens.length === 0) return INVALID;
+  // Whole-answer key first, so spaced or dotted letters (`y e s`, `y.e.s`) match the same form.
+  const wholeKey = fuzzyKey(answer);
+  if (forms.affirmative.has(wholeKey)) return { status: 'valid', parsed_value: true };
+  if (forms.negative.has(wholeKey)) return { status: 'valid', parsed_value: false };
+  const words = answer
+    .normalize('NFKC')
+    .split(/[\s,;:!?]+/)
+    .map((w) => w.replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu, ''))
+    .filter((w) => w.length > 0);
+  if (words.length === 0) return INVALID;
   let hasAffirmative = false;
   let hasNegative = false;
-  for (const token of tokens) {
-    const key = fuzzyKey(token);
+  for (const word of words) {
+    const key = fuzzyKey(word);
     if (forms.affirmative.has(key)) hasAffirmative = true;
     else if (forms.negative.has(key)) hasNegative = true;
     else return INVALID;
@@ -97,10 +107,15 @@ function toAsciiDigits(s: string): string {
 }
 
 const NUMBER_PATTERN = /^[+-]?\d+(?:[.,]\d+)?$/;
+// Above 15 significant digits a Number can silently lose precision, so such answers are rejected.
+const NUMBER_MAX_DIGITS = 15;
 
 function parseNumber(answer: string, options: CrossCheckParseOptions): CrossCheckParseResult {
   const text = toAsciiDigits(answer.normalize('NFKC').trim());
   if (!NUMBER_PATTERN.test(text)) return INVALID;
+  // `1,000` is ambiguous (1.000 or one thousand), so a comma followed by exactly three digits is rejected.
+  if (/,\d{3}(?!\d)/.test(text)) return INVALID;
+  if (text.replace(/\D/g, '').length > NUMBER_MAX_DIGITS) return INVALID;
   const value = Number(text.replace(',', '.'));
   if (!Number.isFinite(value)) return INVALID;
   if (options.min !== undefined && value < options.min) return INVALID;
@@ -138,7 +153,9 @@ function isValidIsoDatetime(text: string): boolean {
   const m = DATETIME_PATTERN.exec(text);
   if (!m) return false;
   const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  const calendar = new Date(Date.UTC(year, month - 1, day));
+  // setUTCFullYear keeps years 0000-0099 as written; Date.UTC would map them to 1900-1999.
+  const calendar = new Date(0);
+  calendar.setUTCFullYear(year, month - 1, day);
   if (calendar.getUTCFullYear() !== year || calendar.getUTCMonth() !== month - 1 || calendar.getUTCDate() !== day) {
     return false;
   }
