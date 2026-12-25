@@ -62,6 +62,19 @@ benign_cases/
 - Runtime keys (`answer`, `parsed_value`, `validation_status`, `extracted_signals`, `weight_delta`) are never allowed at the top level of a case file; they belong only to `cross_check_audit` records and are rejected by the `no-runtime-fields-in-case-files` rule.
 - Write guard: `benign_cases/real/` requires `--allow-real-write`, the same as `real_cases/`.
 
+### Field ownership
+
+| Field | Status | Owner file |
+|---|---|---|
+| `case_id`, `category`, `scenarios`, `cross_check.questions[].id/title/type/full_text` | stored | `schemas/per-case-schema.json` |
+| `cross_check.questions[].allowed_values` | runtime (never stored) | `scripts/core/cross-check-question.ts` |
+| `answer` (typed answer contract) | runtime | `scripts/core/cross-check-answer.ts` |
+| `validation_status` (closed union) | runtime | `scripts/core/cross-check-validation-status.ts` |
+| `parsed_value`, `validation_status`, `extracted_signals`, `weight_delta` in `cross_check_audit` | runtime | `scripts/core/cross-check-audit.ts`, `schemas/cross-check-audit-schema.json` |
+| Top-level runtime keys in case files | rejected | `scripts/validators/validate-cross-check-audit.ts` |
+
+Stored question objects are checked with `additionalProperties: false`, so a runtime key placed inside a question is rejected by `npm run validate`.
+
 ## 2. Generate a template
 
 Interactive prompts run only in a TTY. Git Bash, pipes and CI must pass flags.

@@ -244,6 +244,12 @@
                   "description": {
                     "type": "string"
                   },
+                  "full_text": {
+                    "oneOf": [
+                      { "type": "string" },
+                      { "type": "array", "items": { "type": "string" } }
+                    ]
+                  },
                   "type": {
                     "type": "string",
                     "enum": [
@@ -306,7 +312,7 @@
                     "additionalProperties": true
                   }
                 },
-                "additionalProperties": true
+                "additionalProperties": false
               }
             ]
           }

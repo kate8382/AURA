@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Optional typed fields (`parsed_value`, `validation_status`, `extracted_signals`, `weight_delta`) for `cross_check_audit` entries (`scripts/core/cross-check-audit.ts`) ([#229](https://github.com/kate8382/AURA/issues/229), [PR #259](https://github.com/kate8382/AURA/pull/259)).
 - One JSON schema for every `cross_check_audit` record shape (`schemas/cross-check-audit-schema.json`) ([#230](https://github.com/kate8382/AURA/issues/230), [PR #260](https://github.com/kate8382/AURA/pull/260)).
 - Validator for `cross_check_audit` records (closed `validation_status` union, schema check) and a rule that rejects runtime fields (`answer`, `parsed_value`, `validation_status`, `extracted_signals`, `weight_delta`) at the top level of case files ([#231](https://github.com/kate8382/AURA/issues/231), [PR #271](https://github.com/kate8382/AURA/pull/271)).
+- `cross_check.questions[]` in `schemas/per-case-schema.json` now stores `full_text` (string or string array) and sets `additionalProperties: false`, so runtime keys such as `allowed_values` are rejected inside questions. Existing cases are unchanged ([#232](https://github.com/kate8382/AURA/issues/232), [PR #272](https://github.com/kate8382/AURA/pull/272)).
 
 ## [0.3.0] - 2026-12-18
 
