@@ -73,7 +73,7 @@ benign_cases/
 | `parsed_value`, `validation_status`, `extracted_signals`, `weight_delta` in `cross_check_audit` | runtime | `scripts/core/cross-check-audit.ts`, `schemas/cross-check-audit-schema.json` |
 | Top-level runtime keys in case files | rejected | `scripts/validators/validate-cross-check-audit.ts` |
 
-Stored question objects are checked with `additionalProperties: false`, so a runtime key placed inside a question is rejected by `npm run validate`.
+Stored question objects are checked with `additionalProperties: false`, so a runtime key placed inside a question is rejected by `npm run validate` (synthetic cases), `npm run validate:real` (real cases) and `npm run validate:benign` (benign cases).
 
 ## 2. Generate a template
 
