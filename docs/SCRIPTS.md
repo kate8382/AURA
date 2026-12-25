@@ -16,6 +16,7 @@ high-level commands and links to this file.
 - [6. Helper scripts](#6-helper-scripts)
 - [7. Signal mapping](#7-signal-mapping)
 - [8. Downstream contracts](#8-downstream-contracts)
+- [8a. Cross-check answer parser](#8a-cross-check-answer-parser)
 - [9. Files and outputs](#9-files-and-outputs)
 - [10. Automation suggestions](#10-automation-suggestions)
 - [11. Error handling and exit codes](#11-error-handling-and-exit-codes)
@@ -529,6 +530,24 @@ Grey-zone routing (`scripts/policy/semanticRouting.ts`, rules in `config/semanti
   - A thrown error, a timeout, or an invalid return value becomes `unavailableVerdict("ADAPTER_FAILED")`, which goes through `applySemanticVerdict`. The result is fail-closed: the core decision is kept, `conceptual_only` is set, and `cross_check` is set. It is not byte-identical to the no-adapter result, because the failure is recorded in `reasons`. For `allow` the decision stays `allow` (see the `allow` + `cross_check` rule above).
   - `scripts/core/semantic-adapter-mock.ts` (`mockSemanticAdapter`) is a reference integration template and test double, not a language model, with no network calls. Its fixed mapping, checked in order: evasion plus a claim gives `escalate` / `CONTEXT_NOT_VERIFIED`; evasion alone gives `escalate` / `ANATOMY_CONFLICT`; `cross_check` or `clarify` gives `escalate` / `INTENT_AMBIGUOUS`; otherwise `agree` / `CONSISTENT_WITH_CORE`.
   - Integration scenario: `scripts/__tests__/integration/semantic-layer.test.ts` runs the multilingual fixtures in `scripts/__tests__/fixtures/semantic/` (`ru`, `en`, `el`, `zh`, `claimed-context`). Each fixture records only the expected route and decision fields, with no text assertions. The test also checks that no adapter gives the Epic 3 result, that a mock adapter routes the grey-zone cases to `cross_check` with `conceptual_only`, that failing adapters fail closed, and that benign and block cases never reach the adapter. The fixtures use only abstract safe markers.
+
+[↑ Back to contents](#contents)
+
+## 8a. Cross-check answer parser
+
+Module: `scripts/policy/cross-check-answer-parser.ts`, exported as `parseCrossCheckAnswer(question, answer, options?)`. Boolean forms live in `config/cross-check-boolean-forms.json`.
+
+Rules:
+
+- Dispatch is strictly by `question.type`. The parser never guesses the type from the answer text. The question is checked with `assertCrossCheckQuestion` first.
+- `boolean`: every token is matched through `fuzzyKey`. Any unknown token gives `invalid_format`. Affirmative and negative tokens together give `ambiguous`. Otherwise the result is `valid` with `true` or `false`.
+- `number`: ASCII or any Unicode decimal digit (`\p{Nd}`), with an optional sign and a `.` or `,` decimal separator. `\p{Nd}` is used instead of `\p{N}` because `\p{N}` also matches fractions and Roman numerals (`½`, `Ⅻ`), which cannot be mapped to a decimal value safely. A thousands separator (`1,000`, `1.000,5`) is rejected as `invalid_format` rather than truncated. Answers with more than 15 digits are rejected to avoid precision loss. The range is checked only when `options.min`/`max` is passed (inclusive). Out of range gives `invalid_format`.
+- `enum`: exact trimmed match first, then `fuzzyKey` match against `allowed_values`. Zero matches give `invalid_format`, more than one distinct match gives `ambiguous`, and exactly one gives `valid` with the canonical value.
+- `string`: non-empty after `trim()` and at most `options.maxLength` code points (default 500). Longer answers give `invalid_format` and are never truncated.
+- `datetime`: ISO 8601 only (date, optional time, optional offset). Calendar dates are checked. Any other format gives `invalid_format`.
+- Non-string answers give `invalid_format`.
+
+Status semantics (from #228): `invalid_format` is a technical parse result. It is not a behavioural verdict, so it does not block and does not increment `evasion_attempts`. The parser never returns `evasion` or `refusal`.
 
 [↑ Back to contents](#contents)
 
