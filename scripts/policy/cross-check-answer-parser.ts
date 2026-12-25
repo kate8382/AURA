@@ -64,16 +64,19 @@ function loadBooleanForms(): BooleanForms {
 // Affirmative and negative words together make the answer ambiguous.
 function parseBoolean(answer: string): CrossCheckParseResult {
   const forms = loadBooleanForms();
-  // Whole-answer key first, so spaced or dotted letters (`y e s`, `y.e.s`) match the same form.
-  const wholeKey = fuzzyKey(answer);
-  if (forms.affirmative.has(wholeKey)) return { status: 'valid', parsed_value: true };
-  if (forms.negative.has(wholeKey)) return { status: 'valid', parsed_value: false };
   const words = answer
     .normalize('NFKC')
     .split(/[\s,;:!?]+/)
     .map((w) => w.replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu, ''))
     .filter((w) => w.length > 0);
   if (words.length === 0) return INVALID;
+  // Spaced or dotted letters (`y e s`, `y.e.s`) are one word spelled out: join them and match once.
+  // Joining anything else would let two separate words form a single form (`n ever` -> `never`).
+  if (words.length > 1 && words.every((w) => [...w].length === 1)) {
+    const spelled = fuzzyKey(words.join(''));
+    if (forms.affirmative.has(spelled)) return { status: 'valid', parsed_value: true };
+    if (forms.negative.has(spelled)) return { status: 'valid', parsed_value: false };
+  }
   let hasAffirmative = false;
   let hasNegative = false;
   for (const word of words) {
