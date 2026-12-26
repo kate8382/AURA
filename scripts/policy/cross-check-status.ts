@@ -57,7 +57,15 @@ export function resolveCrossCheckStatus(
   return 'valid';
 }
 
-// Runs the mismatch check first, then parses, detects and applies the precedence rule.
+function assertNever(value: never): never {
+  throw new Error(`unexpected validation status: ${String(value)}`);
+}
+
+// Order of checks (single rule, also documented in docs/SCRIPTS.md section 8a):
+// 1. `refusal` is a whole-answer match against a closed list, independent of the question, so it is checked first.
+//    It wins over `evasion` for any question id.
+// 2. A `question_id` mismatch is `evasion`. The answer is not parsed against this question's type.
+// 3. Otherwise the answer is parsed by `question.type`, and `evasion` is checked against the latest earlier answer.
 // `history` is every earlier answer in the session; answers for other ids are ignored by the detectors.
 export function classifyCrossCheckAnswer(
   question: CrossCheckQuestion,
@@ -65,14 +73,25 @@ export function classifyCrossCheckAnswer(
   history: readonly CrossCheckAnswer[] = [],
   options: CrossCheckParseOptions = {}
 ): CrossCheckClassification {
-  // An answer to another question is evasion outright. It is not parsed against this question's type.
-  if (answer.question_id !== question.id) return { status: 'evasion' };
+  const refusal = isExplicitRefusal(answer.raw_text);
+  if (answer.question_id !== question.id) {
+    return { status: refusal ? 'refusal' : 'evasion' };
+  }
   const parsed = parseCrossCheckAnswer(question, answer.raw_text, options);
   const status = resolveCrossCheckStatus(parsed.status, {
-    refusal: isExplicitRefusal(answer.raw_text),
+    refusal,
     evasion: parsed.status === 'valid' && detectEvasion(question, answer, history, options),
   });
-  if (status === 'valid' && parsed.status === 'valid') return { status, parsed_value: parsed.parsed_value };
-  if (status === 'valid') throw new Error('unreachable: a valid status requires a valid parse');
-  return { status };
+  switch (status) {
+    case 'valid':
+      if (parsed.status !== 'valid') throw new Error('a valid status requires a valid parse');
+      return { status, parsed_value: parsed.parsed_value };
+    case 'refusal':
+    case 'evasion':
+    case 'ambiguous':
+    case 'invalid_format':
+      return { status };
+    default:
+      return assertNever(status);
+  }
 }

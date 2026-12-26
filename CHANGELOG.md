@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Deterministic cross-check answer parser (`scripts/policy/cross-check-answer-parser.ts`) with a closed boolean forms table (`config/cross-check-boolean-forms.json`). Dispatches strictly by `question.type`, returns `valid`, `ambiguous`, or `invalid_format` with a parsed value, and never returns `valid` for an unparseable answer ([#234](https://github.com/kate8382/AURA/issues/234), [PR #274](https://github.com/kate8382/AURA/pull/274)).
 - Refusal and evasion detection for cross-check answers (`scripts/policy/cross-check-status.ts`) with a closed `refusal` forms list in `config/cross-check-boolean-forms.json`. `refusal` and `evasion` override only a `valid` parse, and `refusal` takes precedence over `evasion` ([#235](https://github.com/kate8382/AURA/issues/235), [PR #275](https://github.com/kate8382/AURA/pull/275)).
 
+### Changed
+
+- Cross-check parser contract (#234): `.` is now a word separator for boolean answers, so `yes.no` returns `ambiguous` instead of `invalid_format`. The parser test was updated to match ([#234](https://github.com/kate8382/AURA/issues/234), [PR #274](https://github.com/kate8382/AURA/pull/274)).
+- Cross-check status order (#235): `refusal` is checked first for any question id, then a `question_id` mismatch gives `evasion` without parsing ([#235](https://github.com/kate8382/AURA/issues/235), [PR #275](https://github.com/kate8382/AURA/pull/275)).
+
 ## [0.3.0] - 2026-12-18
 
 ### Added

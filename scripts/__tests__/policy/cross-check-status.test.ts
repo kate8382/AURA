@@ -96,7 +96,10 @@ describe('classifyCrossCheckAnswer', () => {
 
   it('checks the question_id mismatch before parsing, so an invalid answer to another question is evasion', () => {
     expect(classifyCrossCheckAnswer(BOOLEAN_Q, answer('q9', 'maybe', 1))).toEqual({ status: 'evasion' });
-    expect(classifyCrossCheckAnswer(BOOLEAN_Q, answer('q9', 'no comment', 1))).toEqual({ status: 'evasion' });
+  });
+
+  it('checks refusal before the question_id mismatch, so an explicit refusal to another question is refusal', () => {
+    expect(classifyCrossCheckAnswer(BOOLEAN_Q, answer('q9', 'no comment', 1))).toEqual({ status: 'refusal' });
   });
 
   it('treats equivalent boolean answers as the same answer, not evasion', () => {
