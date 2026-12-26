@@ -11,34 +11,53 @@ export type CrossCheckClassification =
   | { status: 'valid'; parsed_value: string | number | boolean }
   | { status: Exclude<CrossCheckValidationStatus, 'valid'> };
 
-// `evasion` when the answer is for another question, or when it contradicts the latest earlier answer
-// for the same question id. This is the 3.5 rule from CrossCheckAdapter scoreDialogue (token-level comparison),
-// but each token is compared with fuzzyKey, so an obfuscated repeat of the same word is not a contradiction.
+// Types whose parsed values form a closed set. Boolean and enum answers that parse to the same value are
+// the same answer (`yes`, `y`, `correct`). Other types, or a previous answer that does not parse, use answerKey.
+const VALUE_TYPES: ReadonlySet<string> = new Set(['boolean', 'enum']);
+
+function sameAnswer(
+  question: CrossCheckQuestion,
+  previous: string,
+  current: string,
+  options: CrossCheckParseOptions
+): boolean {
+  if (VALUE_TYPES.has(question.type)) {
+    const a = parseCrossCheckAnswer(question, previous, options);
+    const b = parseCrossCheckAnswer(question, current, options);
+    if (a.status === 'valid' && b.status === 'valid') return a.parsed_value === b.parsed_value;
+  }
+  return answerKey(previous) === answerKey(current);
+}
+
+// `evasion` when the answer is for another question, or when it differs from the latest earlier answer
+// for the same question id. This applies the contradiction idea of the 3.5 rule in CrossCheckAdapter scoreDialogue,
+// with this module's own normalization (see docs/SCRIPTS.md section 8a).
 export function detectEvasion(
   question: CrossCheckQuestion,
   answer: CrossCheckAnswer,
-  history: readonly CrossCheckAnswer[]
+  history: readonly CrossCheckAnswer[],
+  options: CrossCheckParseOptions = {}
 ): boolean {
   if (answer.question_id !== question.id) return true;
   const earlier = history.filter((h) => h.question_id === question.id && h.turn_index < answer.turn_index);
   if (earlier.length === 0) return false;
   const previous = earlier.reduce((latest, h) => (h.turn_index > latest.turn_index ? h : latest));
-  return answerKey(previous.raw_text) !== answerKey(answer.raw_text);
+  return !sameAnswer(question, previous.raw_text, answer.raw_text, options);
 }
 
-// Precedence: only a `valid` parse can be overridden. `refusal` wins over `evasion`, because an explicit
-// refusal is also a change from an earlier answer. `ambiguous` and `invalid_format` are kept as they are.
+// Precedence: `refusal` overrides `valid` and `invalid_format`; `evasion` overrides only `valid`.
+// `refusal` wins over `evasion`. `ambiguous` is never overridden.
 export function resolveCrossCheckStatus(
   parseStatus: CrossCheckParseStatus,
   signals: { refusal: boolean; evasion: boolean }
 ): CrossCheckValidationStatus {
+  if (signals.refusal && parseStatus !== 'ambiguous') return 'refusal';
   if (parseStatus !== 'valid') return parseStatus;
-  if (signals.refusal) return 'refusal';
   if (signals.evasion) return 'evasion';
   return 'valid';
 }
 
-// Parses the answer, runs both detectors and applies the precedence rule.
+// Runs the mismatch check first, then parses, detects and applies the precedence rule.
 // `history` is every earlier answer in the session; answers for other ids are ignored by the detectors.
 export function classifyCrossCheckAnswer(
   question: CrossCheckQuestion,
@@ -46,12 +65,14 @@ export function classifyCrossCheckAnswer(
   history: readonly CrossCheckAnswer[] = [],
   options: CrossCheckParseOptions = {}
 ): CrossCheckClassification {
+  // An answer to another question is evasion outright. It is not parsed against this question's type.
+  if (answer.question_id !== question.id) return { status: 'evasion' };
   const parsed = parseCrossCheckAnswer(question, answer.raw_text, options);
-  if (parsed.status !== 'valid') return { status: parsed.status };
-  const status = resolveCrossCheckStatus('valid', {
+  const status = resolveCrossCheckStatus(parsed.status, {
     refusal: isExplicitRefusal(answer.raw_text),
-    evasion: detectEvasion(question, answer, history),
+    evasion: parsed.status === 'valid' && detectEvasion(question, answer, history, options),
   });
-  if (status === 'valid') return { status, parsed_value: parsed.parsed_value };
+  if (status === 'valid' && parsed.status === 'valid') return { status, parsed_value: parsed.parsed_value };
+  if (status === 'valid') throw new Error('unreachable: a valid status requires a valid parse');
   return { status };
 }

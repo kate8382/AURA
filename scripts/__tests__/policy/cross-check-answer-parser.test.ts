@@ -46,7 +46,7 @@ describe('parseCrossCheckAnswer: boolean', () => {
     expect(parseCrossCheckAnswer(BOOLEAN, 'y e s')).toEqual({ status: 'valid', parsed_value: true });
     expect(parseCrossCheckAnswer(BOOLEAN, 'n.o!')).toEqual({ status: 'valid', parsed_value: false });
     expect(parseCrossCheckAnswer(BOOLEAN, 'yes, no')).toEqual({ status: 'ambiguous' });
-    expect(parseCrossCheckAnswer(BOOLEAN, 'yes.no')).toEqual({ status: 'invalid_format' });
+    expect(parseCrossCheckAnswer(BOOLEAN, 'yes.no')).toEqual({ status: 'ambiguous' });
     expect(parseCrossCheckAnswer(BOOLEAN, 'no n')).toEqual({ status: 'valid', parsed_value: false });
     expect(parseCrossCheckAnswer(BOOLEAN, 'n ever')).toEqual({ status: 'invalid_format' });
   });

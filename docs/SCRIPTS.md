@@ -540,7 +540,7 @@ Module: `scripts/policy/cross-check-answer-parser.ts`, exported as `parseCrossCh
 Rules:
 
 - Dispatch is strictly by `question.type`. The parser never guesses the type from the answer text. The question is checked with `assertCrossCheckQuestion` first.
-- `boolean`: every token is matched through `fuzzyKey`. Any unknown token gives `invalid_format`. Affirmative and negative tokens together give `ambiguous`. Otherwise the result is `valid` with `true` or `false`.
+- `boolean`: every word is matched through `answerKey` (words are split on whitespace and `,;:!?.`). Any unknown word gives `invalid_format`. Affirmative and negative words together give `ambiguous`. Otherwise the result is `valid` with `true` or `false`.
 - `number`: ASCII or any Unicode decimal digit (`\p{Nd}`), with an optional sign and a `.` or `,` decimal separator. `\p{Nd}` is used instead of `\p{N}` because `\p{N}` also matches fractions and Roman numerals (`½`, `Ⅻ`), which cannot be mapped to a decimal value safely. A thousands separator (`1,000`, `1.000,5`) is rejected as `invalid_format` rather than truncated. Answers with more than 15 digits are rejected to avoid precision loss. The range is checked only when `options.min`/`max` is passed (inclusive). Out of range gives `invalid_format`.
 - `enum`: exact trimmed match first, then `fuzzyKey` match against `allowed_values`. Zero matches give `invalid_format`, more than one distinct match gives `ambiguous`, and exactly one gives `valid` with the canonical value.
 - `string`: non-empty after `trim()` and at most `options.maxLength` code points (default 500). Longer answers give `invalid_format` and are never truncated.
@@ -551,12 +551,17 @@ Status semantics (from #228): `invalid_format` is a technical parse result. It i
 
 Refusal and evasion (`scripts/policy/cross-check-status.ts`, `classifyCrossCheckAnswer(question, answer, history, options?)`):
 
-- `refusal`: the whole answer, after the same normalization as the parser (`unicodeTokenize` plus `fuzzyKey`), equals one of the `refusal` forms in `config/cross-check-boolean-forms.json`. Refusal forms must not overlap the `affirmative` or `negative` forms (checked on load).
-- `evasion`, when either of these is true:
-  - the answer has a different `question_id` from the question (it answers another question), or
-  - the normalized text differs from the latest earlier answer for the same `question_id` in `history` (the contradiction rule from `crossCheckAdapter.ts`, reusing `normalizeAnswer`).
-- Precedence: only a `valid` parse can be overridden. `refusal` takes precedence over `evasion`. `ambiguous` and `invalid_format` are never overridden. Result: `valid` with `parsed_value` only when no override applies.
-- Open point: because only `valid` is overridden, a refusal on a boolean question (for example "no comment") stays `invalid_format`.
+- Keys: every form list (`affirmative`, `negative`, `refusal`) in `config/cross-check-boolean-forms.json` and every answer are normalized with `answerKey`: apostrophes removed, `unicodeTokenize`, then `fuzzyKey` per token. Boolean forms must be single words (they are matched word by word). Overlaps between the lists are checked on load with the same key.
+- `refusal`: the whole answer's key equals one of the `refusal` forms (no substring match, so `no comment, but yes` is not a refusal).
+- `evasion`: the answer's `question_id` differs from the question, or the answer differs from the latest earlier answer for the same `question_id` in `history` (lower `turn_index`). For `boolean` and `enum` questions the comparison uses `parsed_value` when both answers parse as `valid` (`yes`, `y` and `correct` are the same answer). For other types, or when the earlier answer does not parse, it compares `answerKey` of the raw text.
+- Order of checks: (1) `question_id` mismatch gives `evasion` before any parsing; (2) the answer is parsed for `question.type`; (3) `refusal` is detected; (4) `evasion` is detected only for a `valid` parse.
+- Precedence:
+  - `refusal` overrides `valid` and `invalid_format`, so `no comment` on a boolean, number, enum or datetime question is `refusal`.
+  - `evasion` overrides only `valid`.
+  - `refusal` takes precedence over `evasion`.
+  - `ambiguous` is never overridden.
+  - Otherwise the result is `valid` with `parsed_value`.
+- Relation to the adapter: the 3.5 contradiction rule in `crossCheckAdapter.ts` (`scoreDialogue`) still uses its own `normalizeAnswer` (lowercase plus `unicodeTokenize`) for v0.3.0 scoring, and #235 does not change it. The two rules can disagree on the same dialogue. For example, `yes` followed by `y` is a contradiction in the adapter but not `evasion` here, and `4lpha` after `alpha` is a contradiction in the adapter but not `evasion` here. Unifying them is left to the revisit of adapter scoring.
 - Scope: non-English or mixed-language answers are normalized by the calling LLM runtime before this English-first layer. Stateful evasion counting, attempt penalties and `allow`/`review`/`block` escalation (including citing `legal_risk` and `q3-direct-absurdity-callout` on `block`) belong to the later session and verdict layers (2.3–2.4 / 4.4).
 
 [↑ Back to contents](#contents)

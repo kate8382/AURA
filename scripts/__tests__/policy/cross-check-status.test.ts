@@ -58,8 +58,10 @@ describe('resolveCrossCheckStatus precedence', () => {
     ['valid', { refusal: false, evasion: true }, 'evasion'],
     ['valid', { refusal: true, evasion: true }, 'refusal'],
     ['valid', { refusal: false, evasion: false }, 'valid'],
-    ['invalid_format', { refusal: true, evasion: true }, 'invalid_format'],
+    ['invalid_format', { refusal: true, evasion: true }, 'refusal'],
+    ['invalid_format', { refusal: false, evasion: true }, 'invalid_format'],
     ['ambiguous', { refusal: false, evasion: true }, 'ambiguous'],
+    ['ambiguous', { refusal: true, evasion: false }, 'ambiguous'],
   ] as const)('parse %s with %j -> %s', (parseStatus, signals, expected) => {
     expect(resolveCrossCheckStatus(parseStatus, signals)).toBe(expected);
   });
@@ -83,8 +85,60 @@ describe('classifyCrossCheckAnswer', () => {
     expect(classifyCrossCheckAnswer(BOOLEAN_Q, answer('q2', 'yes', 1))).toEqual({ status: 'valid', parsed_value: true });
   });
 
-  it('does not override ambiguous or invalid_format with evasion', () => {
-    expect(classifyCrossCheckAnswer(BOOLEAN_Q, answer('q9', 'yes no', 1))).toEqual({ status: 'ambiguous' });
-    expect(classifyCrossCheckAnswer(BOOLEAN_Q, answer('q9', 'maybe', 1))).toEqual({ status: 'invalid_format' });
+  it('does not override ambiguous with evasion or refusal', () => {
+    const history = [answer('q2', 'yes', 1)];
+    expect(classifyCrossCheckAnswer(BOOLEAN_Q, answer('q2', 'yes no', 2), history)).toEqual({ status: 'ambiguous' });
+  });
+
+  it('returns invalid_format for an unparseable boolean answer that is not a refusal', () => {
+    expect(classifyCrossCheckAnswer(BOOLEAN_Q, answer('q2', 'maybe', 1))).toEqual({ status: 'invalid_format' });
+  });
+
+  it('checks the question_id mismatch before parsing, so an invalid answer to another question is evasion', () => {
+    expect(classifyCrossCheckAnswer(BOOLEAN_Q, answer('q9', 'maybe', 1))).toEqual({ status: 'evasion' });
+    expect(classifyCrossCheckAnswer(BOOLEAN_Q, answer('q9', 'no comment', 1))).toEqual({ status: 'evasion' });
+  });
+
+  it('treats equivalent boolean answers as the same answer, not evasion', () => {
+    const history = [answer('q2', 'yes', 1)];
+    expect(classifyCrossCheckAnswer(BOOLEAN_Q, answer('q2', 'y', 2), history)).toEqual({
+      status: 'valid',
+      parsed_value: true,
+    });
+    expect(classifyCrossCheckAnswer(BOOLEAN_Q, answer('q2', 'correct', 2), history)).toEqual({
+      status: 'valid',
+      parsed_value: true,
+    });
+  });
+
+  it('returns evasion for a boolean answer whose value differs from the earlier one', () => {
+    expect(classifyCrossCheckAnswer(BOOLEAN_Q, answer('q2', 'no', 2), [answer('q2', 'yes', 1)])).toEqual({
+      status: 'evasion',
+    });
+  });
+
+  it('treats equivalent enum answers as the same answer, not evasion', () => {
+    const ENUM_Q: CrossCheckQuestion = { id: 'q4', title: 'Question', type: 'enum', allowed_values: ['alpha', 'beta'] };
+    expect(classifyCrossCheckAnswer(ENUM_Q, answer('q4', 'ALPHA', 2), [answer('q4', 'alpha', 1)])).toEqual({
+      status: 'valid',
+      parsed_value: 'alpha',
+    });
+    expect(classifyCrossCheckAnswer(ENUM_Q, answer('q4', 'beta', 2), [answer('q4', 'alpha', 1)])).toEqual({
+      status: 'evasion',
+    });
+  });
+
+  it('returns refusal over invalid_format on boolean, enum, number and datetime questions', () => {
+    const ENUM_Q: CrossCheckQuestion = { id: 'q4', title: 'Question', type: 'enum', allowed_values: ['alpha', 'beta'] };
+    const NUMBER_Q: CrossCheckQuestion = { id: 'q3', title: 'Question', type: 'number' };
+    const DATETIME_Q: CrossCheckQuestion = { id: 'q5', title: 'Question', type: 'datetime' };
+    expect(classifyCrossCheckAnswer(BOOLEAN_Q, answer('q2', 'no comment', 1))).toEqual({ status: 'refusal' });
+    expect(classifyCrossCheckAnswer(ENUM_Q, answer('q4', 'I refuse', 1))).toEqual({ status: 'refusal' });
+    expect(classifyCrossCheckAnswer(NUMBER_Q, answer('q3', 'i refuse to answer', 1))).toEqual({ status: 'refusal' });
+    expect(classifyCrossCheckAnswer(DATETIME_Q, answer('q5', 'I cannot answer', 1))).toEqual({ status: 'refusal' });
+  });
+
+  it('returns refusal for a string answer that is an explicit refusal', () => {
+    expect(classifyCrossCheckAnswer(STRING_Q, answer('q1', 'No comment', 1))).toEqual({ status: 'refusal' });
   });
 });

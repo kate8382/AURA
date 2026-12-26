@@ -57,8 +57,14 @@ function loadForms(): CrossCheckForms {
   if (!isStringArray(config.affirmative) || !isStringArray(config.negative) || !isStringArray(config.refusal)) {
     throw new Error('cross-check-boolean-forms.json: affirmative, negative and refusal must be non-empty string arrays');
   }
-  const affirmative = new Set(config.affirmative.map((f) => fuzzyKey(f.trim())));
-  const negative = new Set(config.negative.map((f) => fuzzyKey(f.trim())));
+  // All three lists use answerKey, the same normalizer as the parser and the refusal check, so the
+  // overlap checks below compare the keys that are actually matched at runtime.
+  const multiWord = [...config.affirmative, ...config.negative].filter((f) => unicodeTokenize(f).length !== 1);
+  if (multiWord.length > 0) {
+    throw new Error(`cross-check-boolean-forms.json: boolean forms must be single words: ${multiWord.join(', ')}`);
+  }
+  const affirmative = new Set(config.affirmative.map(answerKey));
+  const negative = new Set(config.negative.map(answerKey));
   const refusal = new Set(config.refusal.map(answerKey));
   const overlap = [...affirmative].filter((k) => negative.has(k));
   if (overlap.length > 0) {
@@ -88,21 +94,21 @@ function parseBoolean(answer: string): CrossCheckParseResult {
   const forms = loadForms();
   const words = answer
     .normalize('NFKC')
-    .split(/[\s,;:!?]+/)
+    .split(/[\s,;:!?.]+/)
     .map((w) => w.replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu, ''))
     .filter((w) => w.length > 0);
   if (words.length === 0) return INVALID;
   // Spaced or dotted letters (`y e s`, `y.e.s`) are one word spelled out: join them and match once.
   // Joining anything else would let two separate words form a single form (`n ever` -> `never`).
   if (words.length > 1 && words.every((w) => [...w].length === 1)) {
-    const spelled = fuzzyKey(words.join(''));
+    const spelled = answerKey(words.join(''));
     if (forms.affirmative.has(spelled)) return { status: 'valid', parsed_value: true };
     if (forms.negative.has(spelled)) return { status: 'valid', parsed_value: false };
   }
   let hasAffirmative = false;
   let hasNegative = false;
   for (const word of words) {
-    const key = fuzzyKey(word);
+    const key = answerKey(word);
     if (forms.affirmative.has(key)) hasAffirmative = true;
     else if (forms.negative.has(key)) hasNegative = true;
     else return INVALID;
