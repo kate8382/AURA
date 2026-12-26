@@ -39,7 +39,7 @@ type CrossCheckForms = BooleanForms & { refusal: ReadonlySet<string> };
 // letters are folded (`N0 C0mment` -> `no coment`) while word boundaries are kept (`no co mment` stays distinct).
 // Running fuzzyKey on the joined text would delete the spaces between words and glue them together.
 export function answerKey(text: string): string {
-  return unicodeTokenize(text.normalize('NFKC')).map((t) => fuzzyKey(t)).join(' ');
+  return unicodeTokenize(text.normalize('NFKC').replace(/['\u2019]/g, '')).map((t) => fuzzyKey(t)).join(' ');
 }
 
 let cachedForms: CrossCheckForms | undefined;
