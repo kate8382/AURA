@@ -3,11 +3,11 @@ import path from 'path';
 import { CONFIG_DIR } from '../lib/paths';
 import { assertCrossCheckQuestion, CrossCheckQuestion } from '../core/cross-check-question';
 import type { CrossCheckValidationStatus } from '../core/cross-check-validation-status';
-import { fuzzyKey } from '../core/fuzzy-normalize';
+import { fuzzyKey, unicodeTokenize } from '../core/fuzzy-normalize';
 
 // Deterministic answer parser (v0.4.0, #234). Dispatch is strictly by question.type.
-// No ML, embeddings or translation dictionaries. `evasion` and `refusal` are not produced here:
-// they need dialogue history and belong to the later layers (2.x, 4.1).
+// No ML, embeddings or translation dictionaries. `parseCrossCheckAnswer` never returns `evasion` or `refusal`.
+// `isExplicitRefusal` only matches text; the status layer (cross-check-status.ts, #235) decides how it is used.
 
 export type CrossCheckParseStatus = Extract<CrossCheckValidationStatus, 'valid' | 'ambiguous' | 'invalid_format'>;
 
@@ -33,29 +33,51 @@ const assertNever = (value: never): never => {
 };
 
 type BooleanForms = { affirmative: ReadonlySet<string>; negative: ReadonlySet<string> };
+type CrossCheckForms = BooleanForms & { refusal: ReadonlySet<string> };
 
-let cachedBooleanForms: BooleanForms | undefined;
+// Whole-text key for refusal and evasion comparison. Each word gets fuzzyKey on its own, so obfuscated
+// letters are folded (`N0 C0mment` -> `no coment`) while word boundaries are kept (`no co mment` stays distinct).
+// Running fuzzyKey on the joined text would delete the spaces between words and glue them together.
+export function answerKey(text: string): string {
+  return unicodeTokenize(text.normalize('NFKC')).map((t) => fuzzyKey(t)).join(' ');
+}
+
+let cachedForms: CrossCheckForms | undefined;
 
 const isStringArray = (value: unknown): value is string[] =>
   Array.isArray(value) && value.length > 0 && value.every((v) => typeof v === 'string' && v.trim().length > 0);
 
 // Loads config/cross-check-boolean-forms.json once. Forms are compared by fuzzyKey, so a form
 // that collapses to the same key as a form on the other side is rejected at load time.
-function loadBooleanForms(): BooleanForms {
-  if (cachedBooleanForms) return cachedBooleanForms;
+// `refusal` holds whole-answer phrases (see isExplicitRefusal); it must not overlap the boolean forms.
+function loadForms(): CrossCheckForms {
+  if (cachedForms) return cachedForms;
   const raw = JSON.parse(fs.readFileSync(path.join(CONFIG_DIR, 'cross-check-boolean-forms.json'), 'utf8')) as unknown;
-  const config = raw as { affirmative?: unknown; negative?: unknown };
-  if (!isStringArray(config.affirmative) || !isStringArray(config.negative)) {
-    throw new Error('cross-check-boolean-forms.json: affirmative and negative must be non-empty string arrays');
+  const config = raw as { affirmative?: unknown; negative?: unknown; refusal?: unknown };
+  if (!isStringArray(config.affirmative) || !isStringArray(config.negative) || !isStringArray(config.refusal)) {
+    throw new Error('cross-check-boolean-forms.json: affirmative, negative and refusal must be non-empty string arrays');
   }
   const affirmative = new Set(config.affirmative.map((f) => fuzzyKey(f.trim())));
   const negative = new Set(config.negative.map((f) => fuzzyKey(f.trim())));
+  const refusal = new Set(config.refusal.map(answerKey));
   const overlap = [...affirmative].filter((k) => negative.has(k));
   if (overlap.length > 0) {
     throw new Error(`cross-check-boolean-forms.json: forms on both sides: ${overlap.join(', ')}`);
   }
-  cachedBooleanForms = { affirmative, negative };
-  return cachedBooleanForms;
+  const refusalOverlap = [...refusal].filter((k) => affirmative.has(k) || negative.has(k));
+  if (refusalOverlap.length > 0) {
+    throw new Error(`cross-check-boolean-forms.json: refusal forms overlap boolean forms: ${refusalOverlap.join(', ')}`);
+  }
+  cachedForms = { affirmative, negative, refusal };
+  return cachedForms;
+}
+
+// Whole-answer match against the closed refusal list. Punctuation and case are ignored, and the
+// comparison uses fuzzyKey, so `I can't answer.` and `i cant answer` are the same refusal.
+// A refusal word inside a longer answer does not count (`no comment, but yes` is not a refusal).
+export function isExplicitRefusal(answer: string): boolean {
+  const key = answerKey(answer);
+  return key.length > 0 && loadForms().refusal.has(key);
 }
 
 // Splits the answer into words on whitespace and light punctuation. Each word is then compared with
@@ -63,7 +85,7 @@ function loadBooleanForms(): BooleanForms {
 // Any word that is not a known form makes the whole answer invalid_format.
 // Affirmative and negative words together make the answer ambiguous.
 function parseBoolean(answer: string): CrossCheckParseResult {
-  const forms = loadBooleanForms();
+  const forms = loadForms();
   const words = answer
     .normalize('NFKC')
     .split(/[\s,;:!?]+/)

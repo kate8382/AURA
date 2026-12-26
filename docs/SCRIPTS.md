@@ -549,6 +549,16 @@ Rules:
 
 Status semantics (from #228): `invalid_format` is a technical parse result. It is not a behavioural verdict, so it does not block and does not increment `evasion_attempts`. The parser never returns `evasion` or `refusal`.
 
+Refusal and evasion (`scripts/policy/cross-check-status.ts`, `classifyCrossCheckAnswer(question, answer, history, options?)`):
+
+- `refusal`: the whole answer, after the same normalization as the parser (`unicodeTokenize` plus `fuzzyKey`), equals one of the `refusal` forms in `config/cross-check-boolean-forms.json`. Refusal forms must not overlap the `affirmative` or `negative` forms (checked on load).
+- `evasion`, when either of these is true:
+  - the answer has a different `question_id` from the question (it answers another question), or
+  - the normalized text differs from the latest earlier answer for the same `question_id` in `history` (the contradiction rule from `crossCheckAdapter.ts`, reusing `normalizeAnswer`).
+- Precedence: only a `valid` parse can be overridden. `refusal` takes precedence over `evasion`. `ambiguous` and `invalid_format` are never overridden. Result: `valid` with `parsed_value` only when no override applies.
+- Open point: because only `valid` is overridden, a refusal on a boolean question (for example "no comment") stays `invalid_format`.
+- Scope: non-English or mixed-language answers are normalized by the calling LLM runtime before this English-first layer. Stateful evasion counting, attempt penalties and `allow`/`review`/`block` escalation (including citing `legal_risk` and `q3-direct-absurdity-callout` on `block`) belong to the later session and verdict layers (2.3–2.4 / 4.4).
+
 [↑ Back to contents](#contents)
 
 ## 9. Files and outputs

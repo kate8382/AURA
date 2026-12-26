@@ -1,5 +1,6 @@
 {
   "version": "1.0.0",
   "affirmative": ["yes", "y", "true", "correct", "confirm", "confirmed", "sure", "ok", "okay", "affirmative", "indeed", "right"],
-  "negative": ["no", "n", "false", "incorrect", "deny", "denied", "nope", "negative", "never"]
+  "negative": ["no", "n", "false", "incorrect", "deny", "denied", "nope", "negative", "never"],
+  "refusal": ["i refuse", "i refuse to answer", "i decline", "i decline to answer", "no comment", "i prefer not to answer", "i would rather not answer", "i dont want to answer", "i do not want to answer", "i will not answer", "i wont answer", "i cannot answer", "i cant answer", "i can't answer", "i am not going to answer", "i'm not going to answer"]
 }
