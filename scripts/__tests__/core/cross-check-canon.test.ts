@@ -1,6 +1,16 @@
 import { isSameCanonicalAnswer } from '../../core/cross-check-canon';
 
 describe('isSameCanonicalAnswer', () => {
+  // Expected behavior of the shared canon: fuzzyKey collapses repeated letters inside a word,
+  // so these pairs are the same answer for the contradiction rule (intentional, see #276).
+  it.each([
+    ['aa', 'a'],
+    ['nno', 'no'],
+    ['abb', 'ab']
+  ])('collapses repeated letters: "%s" and "%s" are the same answer', (prev, cur) => {
+    expect(isSameCanonicalAnswer('', { text: prev }, { text: cur })).toBe(true);
+  });
+
   it.each([
     ['boolean', { text: 'yes', value: true }, { text: 'y', value: true }],
     ['boolean', { text: 'correct', value: true }, { text: 'yes', value: true }],
