@@ -5,8 +5,8 @@ import type { CrossCheckAnswer } from '../core/cross-check-answer';
 import type { CrossCheckQuestion } from '../core/cross-check-question';
 import type { CrossCheckValidationStatus } from '../core/cross-check-validation-status';
 import type { CrossCheckParseOptions, CrossCheckParseStatus, CrossCheckBranchGap } from './cross-check-answer-parser';
+import { isSameCanonicalAnswer, type CanonicalAnswer } from '../core/cross-check-canon';
 import {
-  answerKey,
   getBranchLabels,
   isExplicitRefusal,
   parseCrossCheckAnswer,
@@ -20,10 +20,6 @@ export type CrossCheckClassification =
   // Multi-part question with every branch valid: the value of each branch, keyed by its label.
   | { status: 'valid'; branches: Record<string, CrossCheckBranchValue> }
   | { status: Exclude<CrossCheckValidationStatus, 'valid'>; gaps?: CrossCheckBranchGap[] };
-
-// Types whose parsed values form a closed set. Boolean and enum answers that parse to the same value are
-// the same answer (`yes`, `y`, `correct`). Other types, or a previous answer that does not parse, use answerKey.
-const VALUE_TYPES: ReadonlySet<string> = new Set(['boolean', 'enum']);
 
 // Canonical form of a multi-part answer: the parsed value of every branch. Undefined unless every branch is valid.
 function branchSignature(
@@ -42,24 +38,28 @@ function branchSignature(
   return JSON.stringify(entries);
 }
 
+// A boolean or enum answer carries its parsed value; any other answer, or one that does not parse, carries only text.
+function canonicalAnswer(question: CrossCheckQuestion, text: string, options: CrossCheckParseOptions): CanonicalAnswer {
+  const parsed = parseCrossCheckAnswer(question, text, options);
+  return parsed.status === 'valid' ? { text, value: parsed.parsed_value } : { text };
+}
+
 function sameAnswer(
   question: CrossCheckQuestion,
   previous: string,
   current: string,
   options: CrossCheckParseOptions
 ): boolean {
-  if (VALUE_TYPES.has(question.type)) {
-    const a = parseCrossCheckAnswer(question, previous, options);
-    const b = parseCrossCheckAnswer(question, current, options);
-    if (a.status === 'valid' && b.status === 'valid') return a.parsed_value === b.parsed_value;
-  }
-  return answerKey(previous) === answerKey(current);
+  return isSameCanonicalAnswer(
+    question.type,
+    canonicalAnswer(question, previous, options),
+    canonicalAnswer(question, current, options)
+  );
 }
 
 // `evasion` when the answer is for another question, or when it differs from the latest earlier answer
-// for the same question id. This applies the contradiction idea of the 3.5 rule in CrossCheckAdapter scoreDialogue,
-// with this module's own normalization (see docs/SCRIPTS.md section 8a).
-// Multi-part answers are compared branch by branch when both answers are fully valid.
+// for the same question id. This is the single contradiction rule shared with the 3.5 rule in CrossCheckAdapter
+// scoreDialogue (see docs/SCRIPTS.md section 8a). Multi-part answers are compared branch by branch.
 export function detectEvasion(
   question: CrossCheckQuestion,
   answer: CrossCheckAnswer,

@@ -4,6 +4,7 @@ import { CONFIG_DIR } from '../lib/paths';
 import { assertCrossCheckQuestion, CrossCheckQuestion } from '../core/cross-check-question';
 import type { CrossCheckValidationStatus } from '../core/cross-check-validation-status';
 import { fuzzyKey, unicodeTokenize } from '../core/fuzzy-normalize';
+import { answerKey } from '../core/cross-check-canon';
 
 // Deterministic answer parser (v0.4.0, #234). Dispatch is strictly by question.type.
 // No ML, embeddings or translation dictionaries. `parseCrossCheckAnswer` never returns `evasion` or `refusal`.
@@ -35,12 +36,7 @@ const assertNever = (value: never): never => {
 type BooleanForms = { affirmative: ReadonlySet<string>; negative: ReadonlySet<string> };
 type CrossCheckForms = BooleanForms & { refusal: ReadonlySet<string>; refusalCompact: ReadonlySet<string> };
 
-// Whole-text key for refusal and evasion comparison. Each word gets fuzzyKey on its own, so obfuscated
-// letters are folded (`N0 C0mment` -> `no coment`) while word boundaries are kept (`no co mment` stays distinct).
-// Running fuzzyKey on the joined text would delete the spaces between words and glue them together.
-export function answerKey(text: string): string {
-  return unicodeTokenize(text.normalize('NFKC').replace(/['\u2019]/g, '')).map((t) => fuzzyKey(t)).join(' ');
-}
+export { answerKey };
 
 let cachedForms: CrossCheckForms | undefined;
 

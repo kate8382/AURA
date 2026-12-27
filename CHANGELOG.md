@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Cross-check parser contract (#234): `.` is now a word separator for boolean answers, so `yes.no` returns `ambiguous` instead of `invalid_format`. The parser test was updated to match ([#234](https://github.com/kate8382/AURA/issues/234), [PR #274](https://github.com/kate8382/AURA/pull/274)).
 - Cross-check status order (#235): `refusal` is checked first for any question id, then a `question_id` mismatch gives `evasion` without parsing ([#235](https://github.com/kate8382/AURA/issues/235), [PR #275](https://github.com/kate8382/AURA/pull/275)).
+- **Behavior change (#276):** the v0.3.0 3.5 contradiction rule in `crossCheckAdapter.ts` now uses the same canon as the status layer (`scripts/core/cross-check-canon.ts`). Boolean and enum answers compare parsed values, and other answers compare `answerKey`. As a result, `yes` then `y` and `alpha` then `4lpha` are no longer contradictions. Real contradictions (`yes` then `no`, `alpha` then `beta`) are unchanged ([#276](https://github.com/kate8382/AURA/issues/276), [PR #279](https://github.com/kate8382/AURA/pull/279)).
 
 ## [0.3.0] - 2026-12-18
 
