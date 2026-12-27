@@ -25,11 +25,57 @@ describe('isExplicitRefusal', () => {
     ['i cannot tell you', false],
     ['No comment', true],
     ['N0 C0mment', true],
+    ['n.o c.o.m.m.e.n.t', true],
     ['no comment, but yes', false],
     ['Nobody knows', false],
     ['', false],
   ])('%j -> %s', (text, expected) => {
     expect(isExplicitRefusal(text)).toBe(expected);
+  });
+});
+
+const MULTI_BOOLEAN_Q: CrossCheckQuestion = {
+  id: 'q5',
+  title: 'Question',
+  type: 'boolean',
+  full_text: ['A: Are you sure?', 'B: Do you agree?'],
+};
+
+describe('classifyCrossCheckAnswer on multi-part and obfuscated refusals', () => {
+  it.each([
+    ['only branch A is answered, B is missing', 'A: yes', [], { status: 'ambiguous', gaps: [{ branch: 'B', reason: 'missing' }] }],
+    [
+      'a branch is an explicit refusal',
+      'A: no comment B: yes',
+      [],
+      { status: 'ambiguous', gaps: [{ branch: 'A', reason: 'refused' }] },
+    ],
+    ['every branch is answered', 'A: yes B: no', [], { status: 'valid', branches: { A: true, B: false } }],
+    ['one branch is not a valid boolean', 'A: yes B: maybe', [], { status: 'invalid_format' }],
+    ['one branch is both affirmative and negative', 'A: yes B: yes no', [], { status: 'ambiguous' }],
+    ['equivalent branch values are not evasion', 'A: y B: no', [answer('q5', 'A: yes B: no', 1)], { status: 'valid', branches: { A: true, B: false } }],
+    ['a branch value that differs from the earlier answer is evasion', 'A: yes B: yes', [answer('q5', 'A: yes B: no', 1)], { status: 'evasion' }],
+  ])('%s', (_name, raw, history, expected) => {
+    const result = classifyCrossCheckAnswer(MULTI_BOOLEAN_Q, answer('q5', raw, 2), history);
+    expect(result).toEqual(expected);
+  });
+
+  it('returns refusal for an obfuscated refusal on a single-part boolean question', () => {
+    expect(classifyCrossCheckAnswer(BOOLEAN_Q, answer('q2', 'n.o c.o.m.m.e.n.t', 1))).toEqual({ status: 'refusal' });
+  });
+
+  it('does not treat a refusal phrase followed by another word as a refusal', () => {
+    expect(classifyCrossCheckAnswer(BOOLEAN_Q, answer('q2', 'no comment, but yes', 1))).toEqual({
+      status: 'invalid_format',
+    });
+  });
+
+  it('returns refusal for a string question with an explicit refusal', () => {
+    expect(classifyCrossCheckAnswer(STRING_Q, answer('q1', 'I refuse to answer', 1))).toEqual({ status: 'refusal' });
+  });
+
+  it('checks the question_id mismatch before parsing the answer against this question type', () => {
+    expect(classifyCrossCheckAnswer(BOOLEAN_Q, answer('q9', 'maybe', 1))).toEqual({ status: 'evasion' });
   });
 });
 

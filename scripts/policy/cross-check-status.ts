@@ -4,16 +4,42 @@
 import type { CrossCheckAnswer } from '../core/cross-check-answer';
 import type { CrossCheckQuestion } from '../core/cross-check-question';
 import type { CrossCheckValidationStatus } from '../core/cross-check-validation-status';
-import type { CrossCheckParseOptions, CrossCheckParseStatus } from './cross-check-answer-parser';
-import { answerKey, isExplicitRefusal, parseCrossCheckAnswer } from './cross-check-answer-parser';
+import type { CrossCheckParseOptions, CrossCheckParseStatus, CrossCheckBranchGap } from './cross-check-answer-parser';
+import {
+  answerKey,
+  isExplicitRefusal,
+  parseCrossCheckAnswer,
+  parseMultipartAnswer,
+} from './cross-check-answer-parser';
+
+export type CrossCheckBranchValue = string | number | boolean;
 
 export type CrossCheckClassification =
-  | { status: 'valid'; parsed_value: string | number | boolean }
-  | { status: Exclude<CrossCheckValidationStatus, 'valid'> };
+  | { status: 'valid'; parsed_value: CrossCheckBranchValue }
+  // Multi-part question with every branch valid: the value of each branch, keyed by its label.
+  | { status: 'valid'; branches: Record<string, CrossCheckBranchValue> }
+  | { status: Exclude<CrossCheckValidationStatus, 'valid'>; gaps?: CrossCheckBranchGap[] };
 
 // Types whose parsed values form a closed set. Boolean and enum answers that parse to the same value are
 // the same answer (`yes`, `y`, `correct`). Other types, or a previous answer that does not parse, use answerKey.
 const VALUE_TYPES: ReadonlySet<string> = new Set(['boolean', 'enum']);
+
+// Canonical form of a multi-part answer: the parsed value of every branch. Undefined unless every branch is valid.
+function branchSignature(
+  question: CrossCheckQuestion,
+  text: string,
+  options: CrossCheckParseOptions
+): string | undefined {
+  const multipart = parseMultipartAnswer(question, text, options);
+  if (!multipart || multipart.status !== 'valid') return undefined;
+  const entries = Object.keys(multipart.branches)
+    .sort()
+    .map((label) => {
+      const branch = multipart.branches[label];
+      return [label, branch.status === 'valid' ? branch.parsed_value : null];
+    });
+  return JSON.stringify(entries);
+}
 
 function sameAnswer(
   question: CrossCheckQuestion,
@@ -32,6 +58,7 @@ function sameAnswer(
 // `evasion` when the answer is for another question, or when it differs from the latest earlier answer
 // for the same question id. This applies the contradiction idea of the 3.5 rule in CrossCheckAdapter scoreDialogue,
 // with this module's own normalization (see docs/SCRIPTS.md section 8a).
+// Multi-part answers are compared branch by branch when both answers are fully valid.
 export function detectEvasion(
   question: CrossCheckQuestion,
   answer: CrossCheckAnswer,
@@ -42,8 +69,12 @@ export function detectEvasion(
   const earlier = history.filter((h) => h.question_id === question.id && h.turn_index < answer.turn_index);
   if (earlier.length === 0) return false;
   const previous = earlier.reduce((latest, h) => (h.turn_index > latest.turn_index ? h : latest));
+  const previousBranches = branchSignature(question, previous.raw_text, options);
+  const currentBranches = branchSignature(question, answer.raw_text, options);
+  if (previousBranches !== undefined && currentBranches !== undefined) return previousBranches !== currentBranches;
   return !sameAnswer(question, previous.raw_text, answer.raw_text, options);
 }
+
 
 // Precedence: `refusal` overrides `valid` and `invalid_format`; `evasion` overrides only `valid`.
 // `refusal` wins over `evasion`. `ambiguous` is never overridden.
@@ -76,6 +107,19 @@ export function classifyCrossCheckAnswer(
   const refusal = isExplicitRefusal(answer.raw_text);
   if (answer.question_id !== question.id) {
     return { status: refusal ? 'refusal' : 'evasion' };
+  }
+  const multipart = parseMultipartAnswer(question, answer.raw_text, options);
+  if (multipart) {
+    // A whole-answer refusal is an explicit refusal of the question, so it is not reported as a partial answer.
+    if (refusal) return { status: 'refusal' };
+    if (multipart.gaps.length > 0) return { status: 'ambiguous', gaps: multipart.gaps };
+    if (multipart.status !== 'valid') return { status: multipart.status };
+    if (detectEvasion(question, answer, history, options)) return { status: 'evasion' };
+    const branches: Record<string, CrossCheckBranchValue> = {};
+    for (const [label, branch] of Object.entries(multipart.branches)) {
+      if (branch.status === 'valid') branches[label] = branch.parsed_value;
+    }
+    return { status: 'valid', branches };
   }
   const parsed = parseCrossCheckAnswer(question, answer.raw_text, options);
   const status = resolveCrossCheckStatus(parsed.status, {

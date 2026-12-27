@@ -562,6 +562,9 @@ Refusal and evasion (`scripts/policy/cross-check-status.ts`, `classifyCrossCheck
   - `ambiguous` is never overridden.
   - Otherwise the result is `valid` with `parsed_value`.
 - Relation to the adapter: the 3.5 contradiction rule in `crossCheckAdapter.ts` (`scoreDialogue`) still uses its own `normalizeAnswer` (lowercase plus `unicodeTokenize`) for v0.3.0 scoring, and #235 does not change it. The two rules can disagree on the same dialogue. For example, `yes` followed by `y` is a contradiction in the adapter but not `evasion` here, and `4lpha` after `alpha` is a contradiction in the adapter but not `evasion` here. Unifying them is tracked as a follow-up under epic #223 (see the PR draft).
+- Multi-part questions (#236): `parseMultipartAnswer` and `getBranchLabels` in `scripts/policy/cross-check-answer-parser.ts` read branches marked `A:`, `B:` in `full_text`. A missing branch or a branch that is an explicit refusal gives `ambiguous` with `gaps` (`{ branch, reason: 'missing' | 'refused' }`). Every answered branch must parse, and a single-part question is unchanged.
+- Obfuscated refusal (#236): a run of single-letter tokens is joined only for the whole-answer refusal check, so `n.o c.o.m.m.e.n.t` is `refusal`. Phrases are never glued otherwise, and `no comment, but yes` is not a refusal.
+- Multi-part precedence (#236): a whole-answer refusal on a multi-part question gives `refusal`, not `ambiguous`. Evasion on a multi-part question compares the parsed value of each branch. Equivalent branch values are not evasion.
 - Scope: non-English or mixed-language answers are normalized by the calling LLM runtime before this English-first layer. Stateful evasion counting, attempt penalties and `allow`/`review`/`block` escalation (including citing `legal_risk` and `q3-direct-absurdity-callout` on `block`) belong to the later session and verdict layers (2.3–2.4 / 4.4).
 
 [↑ Back to contents](#contents)
