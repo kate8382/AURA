@@ -1,4 +1,4 @@
-// Attempt counters for cross-check answers (v0.4.0, #237).
+// Attempt counters for cross-check answers (#237).
 // Pure functions: the result of a classification is counted into a new object. Nothing is written to case files.
 // The counters live only in the runtime session (4.1, not yet implemented).
 
