@@ -30,6 +30,15 @@ describe('parseMultipartAnswer', () => {
     expect(parseMultipartAnswer(single, 'yes')).toBeNull();
   });
 
+  it('reports both branches as missing when the answer markers are out of order', () => {
+    const result = parseMultipartAnswer(Q, 'B: yes A: no');
+    expect(result?.status).toBe('ambiguous');
+    expect(result?.gaps).toEqual([
+      { branch: 'A', reason: 'missing' },
+      { branch: 'B', reason: 'missing' },
+    ]);
+  });
+
   it('reports a branch that is not answered as a missing gap and never returns valid', () => {
     const result = parseMultipartAnswer(Q, 'A: yes');
     expect(result?.status).toBe('ambiguous');
