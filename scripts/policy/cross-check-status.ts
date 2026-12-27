@@ -7,6 +7,7 @@ import type { CrossCheckValidationStatus } from '../core/cross-check-validation-
 import type { CrossCheckParseOptions, CrossCheckParseStatus, CrossCheckBranchGap } from './cross-check-answer-parser';
 import {
   answerKey,
+  getBranchLabels,
   isExplicitRefusal,
   parseCrossCheckAnswer,
   parseMultipartAnswer,
@@ -69,12 +70,14 @@ export function detectEvasion(
   const earlier = history.filter((h) => h.question_id === question.id && h.turn_index < answer.turn_index);
   if (earlier.length === 0) return false;
   const previous = earlier.reduce((latest, h) => (h.turn_index > latest.turn_index ? h : latest));
-  const previousBranches = branchSignature(question, previous.raw_text, options);
-  const currentBranches = branchSignature(question, answer.raw_text, options);
-  if (previousBranches !== undefined && currentBranches !== undefined) return previousBranches !== currentBranches;
+  if (getBranchLabels(question).length > 0) {
+    // A partial answer gives no value to compare, so only two fully valid answers can contradict each other.
+    const previousBranches = branchSignature(question, previous.raw_text, options);
+    const currentBranches = branchSignature(question, answer.raw_text, options);
+    return previousBranches !== undefined && currentBranches !== undefined && previousBranches !== currentBranches;
+  }
   return !sameAnswer(question, previous.raw_text, answer.raw_text, options);
 }
-
 
 // Precedence: `refusal` overrides `valid` and `invalid_format`; `evasion` overrides only `valid`.
 // `refusal` wins over `evasion`. `ambiguous` is never overridden.

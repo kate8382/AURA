@@ -80,63 +80,61 @@ function loadForms(): CrossCheckForms {
   return cachedForms;
 }
 
-// Splits text into the tokens answerKey uses, then joins every run of single-letter tokens into one word,
-// so `n.o c.o.m.m.e.n.t` becomes `nocomment`. Other tokens stay separate words.
-function letterRunWords(text: string): { words: string[]; joined: boolean } {
+// Letters spelled one by one (`n.o c.o.m.m.e.n.t`) form one word only when every token is a single letter.
+// Mixed text (`no c o mment`) is never glued, so the spaceless comparison cannot join ordinary words.
+function spelledLetters(text: string): string | undefined {
   const tokens = unicodeTokenize(text.normalize('NFKC').replace(/['\u2019]/g, ''));
-  const words: string[] = [];
-  let run = '';
-  let runLength = 0;
-  let joined = false;
-  const flush = () => {
-    if (runLength > 0) words.push(run);
-    if (runLength > 1) joined = true;
-    run = '';
-    runLength = 0;
-  };
-  for (const token of tokens) {
-    if ([...token].length === 1) {
-      run += token;
-      runLength += 1;
-    } else {
-      flush();
-      words.push(token);
-    }
-  }
-  flush();
-  return { words, joined };
+  if (tokens.length < 2 || !tokens.every((t) => [...t].length === 1)) return undefined;
+  return tokens.join('');
 }
 
 // Whole-answer match against the closed refusal list. Punctuation and case are ignored, and the
 // comparison uses fuzzyKey, so `I can't answer.` and `i cant answer` are the same refusal.
 // A refusal word inside a longer answer does not count (`no comment, but yes` is not a refusal).
-// Obfuscated spelling (`n.o c.o.m.m.e.n.t`) is matched only when the letter runs form a whole refusal:
-// the spaceless refusal key is compared, and only if a run was joined. Phrases are never glued otherwise.
+// An answer spelled entirely as single letters is compared as one spaceless word (see spelledLetters).
 export function isExplicitRefusal(answer: string): boolean {
   const forms = loadForms();
-  const { words, joined } = letterRunWords(answer);
-  const key = words.map((w) => fuzzyKey(w)).join(' ');
+  const key = answerKey(answer);
   if (key.length === 0) return false;
   if (forms.refusal.has(key)) return true;
-  return joined && forms.refusalCompact.has(key.replace(/ /g, ''));
+  const spelled = spelledLetters(answer);
+  return spelled !== undefined && forms.refusalCompact.has(fuzzyKey(spelled));
 }
 
-// Multi-part questions (#236) have branches marked `A:`, `B:`, ... in `full_text`.
-// The marker must start the text or follow whitespace, so a colon inside a word does not count.
+// Multi-part questions (#236) have branches marked `A:`, `B:`, ... (see docs/REAL_CASES_PIPELINE.md).
+// A marker counts only after whitespace, and only in order: the first marker must be `A:` at the very start,
+// and each next label must repeat the previous one or be the next letter. So `Option C: ...` inside a
+// single-part question is not a branch, and a text that does not start with `A:` has no branches.
 const BRANCH_MARKER = /(?:^|\s)([A-Z]):/g;
+const MAX_BRANCH_LABELS = 26;
+
+type BranchMarker = { label: string; index: number; contentStart: number };
+
+function branchMarkers(text: string, maxLabels: number): BranchMarker[] {
+  const src = text.trimStart();
+  const accepted: BranchMarker[] = [];
+  let last = -1;
+  for (const m of src.matchAll(BRANCH_MARKER)) {
+    const index = m.index ?? 0;
+    const idx = m[1].charCodeAt(0) - 'A'.charCodeAt(0);
+    if (idx >= maxLabels) continue;
+    const valid = accepted.length === 0 ? idx === 0 && index === 0 : idx === last || idx === last + 1;
+    if (!valid) continue;
+    accepted.push({ label: m[1], index, contentStart: index + m[0].length });
+    last = idx;
+  }
+  return accepted;
+}
 
 /**
  * Branch labels of a multi-part question, sorted. Returns an empty list for a single-part question
- * (fewer than two distinct labels in `full_text`).
+ * (fewer than two distinct branch labels in `full_text`). Array items are read as one text.
  */
 export function getBranchLabels(question: CrossCheckQuestion): string[] {
   const text = assertCrossCheckQuestion(question).full_text;
-  const items = text === undefined ? [] : Array.isArray(text) ? text : [text];
-  const labels = new Set<string>();
-  for (const item of items) {
-    for (const m of item.matchAll(BRANCH_MARKER)) labels.add(m[1]);
-  }
-  return labels.size >= 2 ? [...labels].sort() : [];
+  const joined = text === undefined ? '' : Array.isArray(text) ? text.join(' ') : text;
+  const labels = [...new Set(branchMarkers(joined, MAX_BRANCH_LABELS).map((m) => m.label))].sort();
+  return labels.length >= 2 ? labels : [];
 }
 
 export type CrossCheckBranchGap = { branch: string; reason: 'missing' | 'refused' };
@@ -150,15 +148,14 @@ export type CrossCheckMultipartResult = {
 };
 
 // Answers to several branches are written in one string: `A: yes B: no`. A branch that is given twice is ambiguous.
+// Only markers accepted by branchMarkers split the answer, so text such as `Option C: x` stays inside a branch.
 function splitBranches(answer: string, labels: readonly string[]): Map<string, string[]> {
   const found = new Map<string, string[]>(labels.map((l) => [l, []]));
-  const markers = [...answer.matchAll(BRANCH_MARKER)];
+  const src = answer.trimStart();
+  const markers = branchMarkers(src, labels.length);
   markers.forEach((m, i) => {
-    const bucket = found.get(m[1]);
-    if (!bucket) return;
-    const start = (m.index ?? 0) + m[0].length;
-    const end = i + 1 < markers.length ? (markers[i + 1].index ?? answer.length) : answer.length;
-    bucket.push(answer.slice(start, end));
+    const end = i + 1 < markers.length ? markers[i + 1].index : src.length;
+    found.get(m.label)?.push(src.slice(m.contentStart, end));
   });
   return found;
 }

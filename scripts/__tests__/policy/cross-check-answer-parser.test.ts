@@ -14,6 +14,9 @@ describe('getBranchLabels', () => {
     ['array of branches', { id: 'q1', title: 't', type: 'string', full_text: ['A: What?', 'B: Which?'] }, ['A', 'B']],
     ['branches in one string', { id: 'q1', title: 't', type: 'string', full_text: 'A: What? B: Which?' }, ['A', 'B']],
     ['a colon inside a word is not a marker', { id: 'q1', title: 't', type: 'string', full_text: 'Note: why?' }, []],
+    ['a later label in a single-part question is not a branch', { id: 'q1', title: 't', type: 'string', full_text: 'Pick one. Option C: yes or no' }, []],
+    ['a single item that starts with C is not a branch', { id: 'q1', title: 't', type: 'string', full_text: ['C: Only?'] }, []],
+    ['branches that do not start with A are not branches', { id: 'q1', title: 't', type: 'string', full_text: ['Pick A: yes', 'B: no'] }, []],
   ])('%s', (_name, question, expected) => {
     expect(getBranchLabels(question as CrossCheckQuestion)).toEqual(expected);
   });
@@ -31,6 +34,13 @@ describe('parseMultipartAnswer', () => {
     const result = parseMultipartAnswer(Q, 'A: yes');
     expect(result?.status).toBe('ambiguous');
     expect(result?.gaps).toEqual([{ branch: 'B', reason: 'missing' }]);
+  });
+
+  it('reports every branch as missing when the answer does not start with a branch marker', () => {
+    expect(parseMultipartAnswer(Q, 'I think A: yes B: no')?.gaps).toEqual([
+      { branch: 'A', reason: 'missing' },
+      { branch: 'B', reason: 'missing' },
+    ]);
   });
 
   it('reports an empty branch as missing', () => {
@@ -57,7 +67,6 @@ describe('parseMultipartAnswer', () => {
     expect(parseMultipartAnswer(Q, 'A: yes B: maybe')?.status).toBe('invalid_format');
   });
 });
-
 
 const q = (over: Partial<CrossCheckQuestion> & Pick<CrossCheckQuestion, 'type'>): CrossCheckQuestion => ({
   id: 'q1',

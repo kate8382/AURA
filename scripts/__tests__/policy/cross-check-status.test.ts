@@ -26,6 +26,8 @@ describe('isExplicitRefusal', () => {
     ['No comment', true],
     ['N0 C0mment', true],
     ['n.o c.o.m.m.e.n.t', true],
+    ['no c o mment', false],
+    ['n o comment', false],
     ['no comment, but yes', false],
     ['Nobody knows', false],
     ['', false],
@@ -55,6 +57,9 @@ describe('classifyCrossCheckAnswer on multi-part and obfuscated refusals', () =>
     ['one branch is both affirmative and negative', 'A: yes B: yes no', [], { status: 'ambiguous' }],
     ['equivalent branch values are not evasion', 'A: y B: no', [answer('q5', 'A: yes B: no', 1)], { status: 'valid', branches: { A: true, B: false } }],
     ['a branch value that differs from the earlier answer is evasion', 'A: yes B: yes', [answer('q5', 'A: yes B: no', 1)], { status: 'evasion' }],
+    ['an earlier partial answer is not evasion when the full answer comes later', 'A: yes B: no', [answer('q5', 'A: yes', 1)], { status: 'valid', branches: { A: true, B: false } }],
+    ['a partial answer with a different value is not evasion either', 'A: no B: yes', [answer('q5', 'A: yes', 1)], { status: 'valid', branches: { A: false, B: true } }],
+    ['a label inside a branch is not a new branch', 'A: Option C: yes B: no', [], { status: 'invalid_format' }],
   ])('%s', (_name, raw, history, expected) => {
     const result = classifyCrossCheckAnswer(MULTI_BOOLEAN_Q, answer('q5', raw, 2), history);
     expect(result).toEqual(expected);
