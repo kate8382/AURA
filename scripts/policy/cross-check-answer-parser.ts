@@ -33,7 +33,7 @@ const assertNever = (value: never): never => {
 };
 
 type BooleanForms = { affirmative: ReadonlySet<string>; negative: ReadonlySet<string> };
-type CrossCheckForms = BooleanForms & { refusal: ReadonlySet<string> };
+type CrossCheckForms = BooleanForms & { refusal: ReadonlySet<string>; refusalCompact: ReadonlySet<string> };
 
 // Whole-text key for refusal and evasion comparison. Each word gets fuzzyKey on its own, so obfuscated
 // letters are folded (`N0 C0mment` -> `no coment`) while word boundaries are kept (`no co mment` stays distinct).
@@ -74,16 +74,129 @@ function loadForms(): CrossCheckForms {
   if (refusalOverlap.length > 0) {
     throw new Error(`cross-check-boolean-forms.json: refusal forms overlap boolean forms: ${refusalOverlap.join(', ')}`);
   }
-  cachedForms = { affirmative, negative, refusal };
+  // Spaceless copies of the refusal keys, used only for a whole answer spelled as letters (see isExplicitRefusal).
+  const refusalCompact = new Set([...refusal].map((k) => k.replace(/ /g, '')));
+  cachedForms = { affirmative, negative, refusal, refusalCompact };
   return cachedForms;
+}
+
+// Letters spelled one by one (`n.o c.o.m.m.e.n.t`) form one word only when every token is a single letter.
+// Mixed text (`no c o mment`) is never glued, so the spaceless comparison cannot join ordinary words.
+function spelledLetters(text: string): string | undefined {
+  const tokens = unicodeTokenize(text.normalize('NFKC').replace(/['\u2019]/g, ''));
+  if (tokens.length < 2 || !tokens.every((t) => [...t].length === 1)) return undefined;
+  return tokens.join('');
 }
 
 // Whole-answer match against the closed refusal list. Punctuation and case are ignored, and the
 // comparison uses fuzzyKey, so `I can't answer.` and `i cant answer` are the same refusal.
 // A refusal word inside a longer answer does not count (`no comment, but yes` is not a refusal).
+// An answer spelled entirely as single letters is compared as one spaceless word (see spelledLetters).
 export function isExplicitRefusal(answer: string): boolean {
+  const forms = loadForms();
   const key = answerKey(answer);
-  return key.length > 0 && loadForms().refusal.has(key);
+  if (key.length === 0) return false;
+  if (forms.refusal.has(key)) return true;
+  const spelled = spelledLetters(answer);
+  return spelled !== undefined && forms.refusalCompact.has(fuzzyKey(spelled));
+}
+
+// Multi-part questions (#236) have branches marked `A:`, `B:`, ... (see docs/REAL_CASES_PIPELINE.md).
+// A marker counts only after whitespace, and only in order: the first marker must be `A:` at the very start,
+// and each next label must repeat the previous one or be the next letter. So `Option C: ...` inside a
+// single-part question is not a branch, and a text that does not start with `A:` has no branches.
+const BRANCH_MARKER = /(?:^|\s)([A-Z]):/g;
+const MAX_BRANCH_LABELS = 26;
+
+type BranchMarker = { label: string; index: number; contentStart: number };
+
+function branchMarkers(text: string, maxLabels: number): BranchMarker[] {
+  const src = text.trimStart();
+  const accepted: BranchMarker[] = [];
+  let last = -1;
+  for (const m of src.matchAll(BRANCH_MARKER)) {
+    const index = m.index ?? 0;
+    const idx = m[1].charCodeAt(0) - 'A'.charCodeAt(0);
+    if (idx >= maxLabels) continue;
+    const valid = accepted.length === 0 ? idx === 0 && index === 0 : idx === last || idx === last + 1;
+    if (!valid) continue;
+    accepted.push({ label: m[1], index, contentStart: index + m[0].length });
+    last = idx;
+  }
+  return accepted;
+}
+
+/**
+ * Branch labels of a multi-part question, sorted. Returns an empty list for a single-part question
+ * (fewer than two distinct branch labels in `full_text`). Array items are read as one text.
+ */
+export function getBranchLabels(question: CrossCheckQuestion): string[] {
+  const text = assertCrossCheckQuestion(question).full_text;
+  const joined = text === undefined ? '' : Array.isArray(text) ? text.join(' ') : text;
+  const labels = [...new Set(branchMarkers(joined, MAX_BRANCH_LABELS).map((m) => m.label))].sort();
+  return labels.length >= 2 ? labels : [];
+}
+
+export type CrossCheckBranchGap = { branch: string; reason: 'missing' | 'refused' };
+
+export type CrossCheckMultipartResult = {
+  // Never `valid` while any gap exists. Otherwise the worst branch status wins: invalid_format, then ambiguous.
+  status: CrossCheckParseStatus;
+  gaps: CrossCheckBranchGap[];
+  // Parse result of every answered branch (a refused branch is listed in gaps, not here).
+  branches: Record<string, CrossCheckParseResult>;
+};
+
+// Answers to several branches are written in one string: `A: yes B: no`. A branch that is given twice is ambiguous.
+// Only markers accepted by branchMarkers split the answer, so text such as `Option C: x` stays inside a branch.
+function splitBranches(answer: string, labels: readonly string[]): Map<string, string[]> {
+  const found = new Map<string, string[]>(labels.map((l) => [l, []]));
+  const src = answer.trimStart();
+  const markers = branchMarkers(src, labels.length);
+  markers.forEach((m, i) => {
+    const end = i + 1 < markers.length ? markers[i + 1].index : src.length;
+    found.get(m.label)?.push(src.slice(m.contentStart, end));
+  });
+  return found;
+}
+
+/**
+ * Parses an answer to a multi-part question branch by branch. Returns null for a single-part question,
+ * which keeps the single-answer path unchanged.
+ * A missing or empty branch is a `missing` gap. A branch that is an explicit refusal is a `refused` gap.
+ * Any gap makes the whole answer `ambiguous`. Otherwise every branch is parsed by `question.type`.
+ */
+export function parseMultipartAnswer(
+  question: CrossCheckQuestion,
+  answer: string,
+  options: CrossCheckParseOptions = {}
+): CrossCheckMultipartResult | null {
+  const labels = getBranchLabels(question);
+  if (labels.length === 0) return null;
+  const q = assertCrossCheckQuestion(question);
+  const texts = typeof answer === 'string' ? splitBranches(answer, labels) : new Map<string, string[]>();
+  const gaps: CrossCheckBranchGap[] = [];
+  const branches: Record<string, CrossCheckParseResult> = {};
+  for (const label of labels) {
+    const given = texts.get(label) ?? [];
+    if (given.length === 0 || given[0].trim().length === 0) {
+      gaps.push({ branch: label, reason: 'missing' });
+    } else if (isExplicitRefusal(given[0])) {
+      gaps.push({ branch: label, reason: 'refused' });
+    } else if (given.length > 1) {
+      branches[label] = AMBIGUOUS;
+    } else {
+      branches[label] = parseCrossCheckAnswer(q, given[0], options);
+    }
+  }
+  if (gaps.length > 0) return { status: 'ambiguous', gaps, branches };
+  const statuses = Object.values(branches).map((b) => b.status);
+  const status: CrossCheckParseStatus = statuses.includes('invalid_format')
+    ? 'invalid_format'
+    : statuses.includes('ambiguous')
+      ? 'ambiguous'
+      : 'valid';
+  return { status, gaps, branches };
 }
 
 // Splits the answer into words on whitespace and light punctuation. Each word is then compared with

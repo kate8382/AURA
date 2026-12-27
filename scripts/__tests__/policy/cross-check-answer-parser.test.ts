@@ -1,6 +1,81 @@
-import { parseCrossCheckAnswer, DEFAULT_STRING_MAX_LENGTH } from '../../policy/cross-check-answer-parser';
+import {
+  parseCrossCheckAnswer,
+  DEFAULT_STRING_MAX_LENGTH,
+  getBranchLabels,
+  parseMultipartAnswer,
+} from '../../policy/cross-check-answer-parser';
 import { CrossCheckQuestionContractError } from '../../core/cross-check-question';
 import type { CrossCheckQuestion } from '../../core/cross-check-question';
+
+describe('getBranchLabels', () => {
+  it.each([
+    ['single-part string question', { id: 'q1', title: 't', type: 'string', full_text: 'Why?' }, []],
+    ['no full_text', { id: 'q1', title: 't', type: 'string' }, []],
+    ['array of branches', { id: 'q1', title: 't', type: 'string', full_text: ['A: What?', 'B: Which?'] }, ['A', 'B']],
+    ['branches in one string', { id: 'q1', title: 't', type: 'string', full_text: 'A: What? B: Which?' }, ['A', 'B']],
+    ['a colon inside a word is not a marker', { id: 'q1', title: 't', type: 'string', full_text: 'Note: why?' }, []],
+    ['a later label in a single-part question is not a branch', { id: 'q1', title: 't', type: 'string', full_text: 'Pick one. Option C: yes or no' }, []],
+    ['a single item that starts with C is not a branch', { id: 'q1', title: 't', type: 'string', full_text: ['C: Only?'] }, []],
+    ['branches that do not start with A are not branches', { id: 'q1', title: 't', type: 'string', full_text: ['Pick A: yes', 'B: no'] }, []],
+  ])('%s', (_name, question, expected) => {
+    expect(getBranchLabels(question as CrossCheckQuestion)).toEqual(expected);
+  });
+});
+
+describe('parseMultipartAnswer', () => {
+  const Q: CrossCheckQuestion = { id: 'q1', title: 't', type: 'boolean', full_text: ['A: Sure?', 'B: Agree?'] };
+
+  it('returns null for a single-part question, so the single-answer path is used', () => {
+    const single: CrossCheckQuestion = { id: 'q1', title: 't', type: 'boolean', full_text: 'Sure?' };
+    expect(parseMultipartAnswer(single, 'yes')).toBeNull();
+  });
+
+  it('reports both branches as missing when the answer markers are out of order', () => {
+    const result = parseMultipartAnswer(Q, 'B: yes A: no');
+    expect(result?.status).toBe('ambiguous');
+    expect(result?.gaps).toEqual([
+      { branch: 'A', reason: 'missing' },
+      { branch: 'B', reason: 'missing' },
+    ]);
+  });
+
+  it('reports a branch that is not answered as a missing gap and never returns valid', () => {
+    const result = parseMultipartAnswer(Q, 'A: yes');
+    expect(result?.status).toBe('ambiguous');
+    expect(result?.gaps).toEqual([{ branch: 'B', reason: 'missing' }]);
+  });
+
+  it('reports every branch as missing when the answer does not start with a branch marker', () => {
+    expect(parseMultipartAnswer(Q, 'I think A: yes B: no')?.gaps).toEqual([
+      { branch: 'A', reason: 'missing' },
+      { branch: 'B', reason: 'missing' },
+    ]);
+  });
+
+  it('reports an empty branch as missing', () => {
+    expect(parseMultipartAnswer(Q, 'A: yes B:   ')?.gaps).toEqual([{ branch: 'B', reason: 'missing' }]);
+  });
+
+  it('marks a refused branch in gaps and keeps the other branches parsed', () => {
+    const result = parseMultipartAnswer(Q, 'A: I refuse B: yes');
+    expect(result?.status).toBe('ambiguous');
+    expect(result?.gaps).toEqual([{ branch: 'A', reason: 'refused' }]);
+    expect(result?.branches.B).toEqual({ status: 'valid', parsed_value: true });
+  });
+
+  it('parses every branch when all are answered', () => {
+    const result = parseMultipartAnswer(Q, 'A: yes B: no');
+    expect(result).toEqual({
+      status: 'valid',
+      gaps: [],
+      branches: { A: { status: 'valid', parsed_value: true }, B: { status: 'valid', parsed_value: false } },
+    });
+  });
+
+  it('returns invalid_format when an answered branch is invalid and there are no gaps', () => {
+    expect(parseMultipartAnswer(Q, 'A: yes B: maybe')?.status).toBe('invalid_format');
+  });
+});
 
 const q = (over: Partial<CrossCheckQuestion> & Pick<CrossCheckQuestion, 'type'>): CrossCheckQuestion => ({
   id: 'q1',
