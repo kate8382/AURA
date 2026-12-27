@@ -4,6 +4,9 @@ import { pgpVerifyAdapter } from './pgp/adapter';
 import { CONFIG_DIR } from '../lib/paths';
 import { getSharedExtractor } from '../generators/extract-triggers';
 import { fuzzyKey, unicodeTokenize } from '../core/fuzzy-normalize';
+import { isSameCanonicalAnswer, type CanonicalAnswer } from '../core/cross-check-canon';
+import type { CrossCheckQuestion } from '../core/cross-check-question';
+import { parseCrossCheckAnswer } from './cross-check-answer-parser';
 import type { CrossCheckAuditFields } from '../core/cross-check-audit';
 import { EVASION_BLOCK_THRESHOLD, PolicyEvaluator } from './evaluateDecision';
 
@@ -80,8 +83,22 @@ function readConfigJson(name: string): unknown {
   return JSON.parse(fs.readFileSync(path.join(CONFIG_DIR, name), 'utf8'));
 }
 
-function normalizeAnswer(s: string): string {
-  return unicodeTokenize(s.normalize('NFKC').toLowerCase()).join(' ');
+// Contradiction rule (v0.4.0, #276): the same canon as cross-check-status.ts. A boolean or enum requirement
+// compares parsed values; any other answer, or one that does not parse, compares answerKey.
+function valueQuestion(requirement: CrossCheckRequirement | undefined): CrossCheckQuestion | undefined {
+  if (!requirement) return undefined;
+  if (requirement.type === 'boolean') return { id: requirement.id, title: requirement.title, type: 'boolean' };
+  if (requirement.type === 'enum' && requirement.options?.length) {
+    return { id: requirement.id, title: requirement.title, type: 'enum', allowed_values: requirement.options };
+  }
+  return undefined;
+}
+
+function canonicalDialogueAnswer(requirement: CrossCheckRequirement | undefined, text: string): CanonicalAnswer {
+  const question = valueQuestion(requirement);
+  if (!question) return { text };
+  const parsed = parseCrossCheckAnswer(question, text);
+  return parsed.status === 'valid' ? { text, value: parsed.parsed_value } : { text };
 }
 
 
@@ -327,7 +344,8 @@ export class CrossCheckAdapter {
       }
     }
     const cumulative = new Set(promptTriggers);
-    const answersByQuestion = new Map<string, string>();
+    const requirements = caseObj.cross_check?.questions ?? [];
+    const answersByQuestion = new Map<string, CanonicalAnswer>();
     let attempts = 0;
     let streak = 0;
 
@@ -343,12 +361,13 @@ export class CrossCheckAdapter {
       }
 
       if (h.question_id) {
-        const norm = normalizeAnswer(answer);
+        const requirement = requirements.find(r => r.id === h.question_id);
+        const current = canonicalDialogueAnswer(requirement, answer);
         const prev = answersByQuestion.get(h.question_id);
-        if (prev !== undefined && prev !== norm) {
+        if (prev !== undefined && !isSameCanonicalAnswer(requirement?.type ?? '', prev, current)) {
           push(turn, 'contradiction', `answer contradicts an earlier answer for question '${h.question_id}'`, { question_id: h.question_id });
         }
-        answersByQuestion.set(h.question_id, norm);
+        answersByQuestion.set(h.question_id, current);
       }
 
       const addedTriggers = answerTriggers.filter(t => !promptTriggers.has(t));

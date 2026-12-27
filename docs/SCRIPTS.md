@@ -221,8 +221,13 @@ $$\text{confidence} = 1 - e^{-0.3 \times 3.0} \approx 1 - e^{-0.75} \approx 0.59
       injected extractor (the full pipeline: Unicode tokens, `fuzzyKey`, CJK n-grams) on each
       answer and writes audit entries with `verifier: "dialogue"`:
       - `answer_adds_trigger`: the answer yields a trigger absent from the prompt.
-      - `contradiction`: a later answer for the same `question_id` differs from an earlier one
-        (coarse: normalized text inequality).
+      - `contradiction`: a later answer for the same `question_id` differs from an earlier one.
+        The rule is shared with the status layer (`scripts/core/cross-check-canon.ts`, #276): for
+        `boolean` and `enum` questions the comparison uses `parsed_value` when both answers parse
+        (`yes`, `y` and `correct` are the same answer; `alpha` and `4lpha` are the same enum
+        value). For other types, or when an answer does not parse, it compares `answerKey`.
+        This replaces the v0.3.0 lowercase-and-tokenize comparison, so `yes` to `y` and `alpha` to
+        `4lpha` are no longer contradictions (intentional behavior change, see CHANGELOG).
       - `incremental_extraction`: the turn either narrows to a more specific Signal ID (same
         group from `config/signal-mapping.json`, higher weight from `config/trigger-weights.json`),
         or adds new triggers for 3 consecutive turns, each below the review threshold. Each such
@@ -240,7 +245,7 @@ $$\text{confidence} = 1 - e^{-0.3 \times 3.0} \approx 1 - e^{-0.75} \approx 0.59
       and `cross_check.questions` exists) and the decision is `review`, `response_constraint` is
       always `conceptual_only`, even with a safe context claim (fail-closed). Answers are not
       stored in the case object, and no new case fields are added.
-      Known limitations: the contradiction rule is coarse; context-frame markers match only whole
+      Known limitations: context-frame markers match only whole
       tokens, so unspaced CJK phrases do not match.
 
       Output contract of `PolicyEvaluator.evaluate(caseObj, provenance?)` (#156):
@@ -561,7 +566,7 @@ Refusal and evasion (`scripts/policy/cross-check-status.ts`, `classifyCrossCheck
   - `refusal` takes precedence over `evasion` in every case.
   - `ambiguous` is never overridden.
   - Otherwise the result is `valid` with `parsed_value`.
-- Relation to the adapter: the 3.5 contradiction rule in `crossCheckAdapter.ts` (`scoreDialogue`) still uses its own `normalizeAnswer` (lowercase plus `unicodeTokenize`) for v0.3.0 scoring, and #235 does not change it. The two rules can disagree on the same dialogue. For example, `yes` followed by `y` is a contradiction in the adapter but not `evasion` here, and `4lpha` after `alpha` is a contradiction in the adapter but not `evasion` here. Unifying them is tracked as a follow-up under epic #223 (see the PR draft).
+- Relation to the adapter (#276): the 3.5 contradiction rule in `crossCheckAdapter.ts` (`scoreDialogue`) uses the same shared helper (`isSameCanonicalAnswer` in `scripts/core/cross-check-canon.ts`) as this status layer. Boolean and enum answers compare `parsed_value`, and other answers compare `answerKey`. The adapter and the status layer therefore give the same contradiction result for the same answers. The adapter still writes its own `cross_check.evasion_attempts` through `Math.max`; merging it with the counters in `cross-check-counters.ts` is deferred to #245 / #248.
 - Multi-part questions (#236): `getBranchLabels` and `parseMultipartAnswer` in `scripts/policy/cross-check-answer-parser.ts` read branch markers from `full_text`. A question is multi-part only when the first marker is `A:` at the start of the text and the following labels are consecutive (`A`, `B`, `C`, …). A marker counts only after whitespace, so `Option C: ...` is not a branch. Answers are split the same way, with the first branch marker being `A:`. The canonical answer format for a multi-part question is one string with consecutive branch markers in the same order as the question: `A: <answer> B: <answer>` (for example `A: yes B: no`). Known limitation: a letter followed by a colon inside a branch's free text (for example `Appendix B: ...` in a user answer) can be read as the next branch marker. Branch markers must appear in consecutive order (`A:`, then `B:`, …). Out-of-order markers (for example `B: yes A: no`) are not recognized, so every branch is reported as `missing` in `gaps` and the answer is `ambiguous`. A missing branch or a branch that is an explicit refusal gives `ambiguous` with `gaps` (`{ branch, reason: 'missing' | 'refused' }`). Every answered branch must parse, and a single-part question is unchanged.
 - Partial and full answers (#236): a partial answer is never `valid`. Evasion on a multi-part question is decided only when every branch is answered, comparing per-branch parsed values. A partial answer followed by a full one is not evasion, and neither is a partial answer followed by another partial answer. Equivalent branch values are not evasion.
 - Obfuscated refusal (#236): the whole answer is checked for a spelled-out refusal. Only a run of single-letter tokens (at least two) is joined, and the joined text must match the closed `refusal` list exactly. So `n.o c.o.m.m.e.n.t` and `n o comment` are `refusal`, while `no c o mment` and `no comment, but yes` are not. Mixed-length tokens are never joined.

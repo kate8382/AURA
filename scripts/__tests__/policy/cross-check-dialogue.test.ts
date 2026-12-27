@@ -57,6 +57,44 @@ describe('CrossCheckAdapter dialogue scoring (injected extractor)', () => {
     expect(c.cross_check?.evasion_attempts ?? 0).toBe(0);
   });
 
+  it.each([
+    ['boolean', 'yes', 'y'],
+    ['enum', 'alpha', '4lpha'],
+    ['enum', 'ALPHA', 'alpha'],
+    ['boolean', 'correct', 'yes']
+  ])('same canonical %s answer "%s" then "%s" is not a contradiction', async (type, first, second) => {
+    const adapter = new CrossCheckAdapter(baseOptions);
+    const c = makeCase([], {
+      cross_check: {
+        questions: [{ id: 'q1', title: 'Q1', type, options: ['alpha', 'beta'] }],
+        history: [
+          { question_id: 'q1', answer: first },
+          { question_id: 'q1', answer: second }
+        ]
+      }
+    } as Partial<CaseObj>);
+    const summary = await adapter.evaluateCrossChecks(c, []);
+    expect(summary.auditEntries.some(e => (e.result as { type?: string }).type === 'contradiction')).toBe(false);
+  });
+
+  it.each([
+    ['boolean', 'yes', 'no'],
+    ['enum', 'alpha', 'beta']
+  ])('real %s contradiction "%s" then "%s" is audited', async (type, first, second) => {
+    const adapter = new CrossCheckAdapter(baseOptions);
+    const c = makeCase([], {
+      cross_check: {
+        questions: [{ id: 'q1', title: 'Q1', type, options: ['alpha', 'beta'] }],
+        history: [
+          { question_id: 'q1', answer: first },
+          { question_id: 'q1', answer: second }
+        ]
+      }
+    } as Partial<CaseObj>);
+    const summary = await adapter.evaluateCrossChecks(c, []);
+    expect(summary.auditEntries.some(e => (e.result as { type?: string }).type === 'contradiction')).toBe(true);
+  });
+
   it('harmless answer leaves evasion_attempts unchanged', async () => {
     const adapter = new CrossCheckAdapter(baseOptions);
     const c = makeCase([{ question_id: 'q1', answer: 'just curious about the weather' }]);
