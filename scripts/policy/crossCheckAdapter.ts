@@ -83,8 +83,10 @@ function readConfigJson(name: string): unknown {
   return JSON.parse(fs.readFileSync(path.join(CONFIG_DIR, name), 'utf8'));
 }
 
-// Contradiction rule (v0.4.0, #276): the same canon as cross-check-status.ts. A boolean or enum requirement
+// Contradiction rule (v0.4.0, #276, #280): the same canon as cross-check-status.ts. A boolean or enum requirement
 // compares parsed values; any other answer, or one that does not parse, compares answerKey.
+// An enum requirement without `options` has no closed value set, so it cannot be parsed (the status layer rejects it
+// too). It falls back to answerKey, and the adapter audits that once per question (`enum_without_options`).
 function valueQuestion(requirement: CrossCheckRequirement | undefined): CrossCheckQuestion | undefined {
   if (!requirement) return undefined;
   if (requirement.type === 'boolean') return { id: requirement.id, title: requirement.title, type: 'boolean' };
@@ -346,6 +348,7 @@ export class CrossCheckAdapter {
     const cumulative = new Set(promptTriggers);
     const requirements = caseObj.cross_check?.questions ?? [];
     const answersByQuestion = new Map<string, CanonicalAnswer>();
+    const reportedEnumWithoutOptions = new Set<string>();
     let attempts = 0;
     let streak = 0;
 
@@ -362,6 +365,10 @@ export class CrossCheckAdapter {
 
       if (h.question_id) {
         const requirement = requirements.find(r => r.id === h.question_id);
+        if (requirement?.type === 'enum' && !requirement.options?.length && !reportedEnumWithoutOptions.has(h.question_id)) {
+          reportedEnumWithoutOptions.add(h.question_id);
+          push(turn, 'enum_without_options', `enum question '${h.question_id}' has no options; contradiction compares answerKey instead of parsed_value`, { question_id: h.question_id });
+        }
         const current = canonicalDialogueAnswer(requirement, answer);
         const prev = answersByQuestion.get(h.question_id);
         if (prev !== undefined && !isSameCanonicalAnswer(requirement?.type ?? '', prev, current)) {

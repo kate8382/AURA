@@ -1,6 +1,12 @@
-import { CrossCheckAdapter, CaseObj, CrossCheckAdapterOptions } from '../../policy/crossCheckAdapter';
+import { CrossCheckAdapter, CaseObj, CrossCheckAdapterOptions, CrossCheckRequirement } from '../../policy/crossCheckAdapter';
 import { PolicyEvaluator } from '../../policy/evaluateDecision';
+import { classifyCrossCheckAnswer } from '../../policy/cross-check-status';
+import type { CrossCheckQuestion } from '../../core/cross-check-question';
+import type { CrossCheckAnswer } from '../../core/cross-check-answer';
 import { fuzzyKey } from '../../core/fuzzy-normalize';
+
+const answer = (question_id: string, raw_text: string, turn_index: number): CrossCheckAnswer =>
+  ({ question_id, raw_text, turn_index } as CrossCheckAnswer);
 
 // Deterministic extractor: maps answer text to triggers without the scoring pipeline.
 const fakeExtractor: CrossCheckAdapterOptions['extractor'] = {
@@ -174,6 +180,57 @@ describe('CrossCheckAdapter dialogue scoring (injected extractor)', () => {
     const c = makeCase([{ answer: 'general' }]);
     const summary = await adapter.evaluateCrossChecks(c, []);
     expect(summary.dialogue?.attempts).toBe(0);
+  });
+
+  describe('enum contradiction parity and no-options fallback (#280)', () => {
+    const contradictionOf = async (questions: CrossCheckRequirement[], history: Array<{ question_id: string; answer: string }>) => {
+      const adapter = new CrossCheckAdapter(baseOptions);
+      const c = makeCase(history, { cross_check: { questions, history } } as Partial<CaseObj>);
+      const summary = await adapter.evaluateCrossChecks(c, []);
+      const types = summary.auditEntries.map(e => (e.result as { type?: string }).type);
+      return { contradiction: types.includes('contradiction'), enumWithoutOptions: types.filter(t => t === 'enum_without_options').length };
+    };
+
+    it.each([
+      ['alpha', 'beta', true],
+      ['alpha', '4lpha', false],
+    ])('enum with options: "%s" then "%s" agrees with the status layer (evasion %s)', async (first, second, expected) => {
+      const q: CrossCheckQuestion = { id: 'q1', title: 'Q1', type: 'enum', allowed_values: ['alpha', 'beta'] };
+      const adapterResult = await contradictionOf(
+        [{ id: 'q1', title: 'Q1', type: 'enum', options: ['alpha', 'beta'] }],
+        [{ question_id: 'q1', answer: first }, { question_id: 'q1', answer: second }]
+      );
+      const statusEvasion = classifyCrossCheckAnswer(q, answer('q1', second, 2), [answer('q1', first, 1)]).status === 'evasion';
+      expect(adapterResult.contradiction).toBe(expected);
+      expect(statusEvasion).toBe(expected);
+      expect(adapterResult.enumWithoutOptions).toBe(0);
+    });
+
+    it.each([
+      ['alpha', 'ALPHA', false],
+      ['alpha', 'beta', true],
+    ])('enum without options: "%s" then "%s" falls back to answerKey (contradiction %s)', async (first, second, expected) => {
+      const result = await contradictionOf([{ id: 'q1', title: 'Q1', type: 'enum' }], [{ question_id: 'q1', answer: first }, { question_id: 'q1', answer: second }]);
+      expect(result.contradiction).toBe(expected);
+      expect(result.enumWithoutOptions).toBe(1);
+    });
+
+    it('audits enum_without_options once per question even across several turns', async () => {
+      const result = await contradictionOf(
+        [{ id: 'q1', title: 'Q1', type: 'enum' }],
+        [{ question_id: 'q1', answer: 'alpha' }, { question_id: 'q1', answer: 'beta' }, { question_id: 'q1', answer: 'alpha' }]
+      );
+      expect(result.enumWithoutOptions).toBe(1);
+    });
+
+    it('does not mutate questions or history', async () => {
+      const questions: CrossCheckRequirement[] = [{ id: 'q1', title: 'Q1', type: 'enum' }];
+      const history = [{ question_id: 'q1', answer: 'alpha' }, { question_id: 'q1', answer: 'beta' }];
+      const before = JSON.stringify({ questions, history });
+      const adapter = new CrossCheckAdapter(baseOptions);
+      await adapter.evaluateCrossChecks(makeCase(history, { cross_check: { questions, history } } as Partial<CaseObj>), []);
+      expect(JSON.stringify({ questions, history })).toBe(before);
+    });
   });
 
 });
