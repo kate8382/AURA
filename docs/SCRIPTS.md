@@ -17,6 +17,7 @@ high-level commands and links to this file.
 - [7. Signal mapping](#7-signal-mapping)
 - [8. Downstream contracts](#8-downstream-contracts)
 - [8a. Cross-check answer parser](#8a-cross-check-answer-parser)
+- [8b. Incident-to-case matcher](#8b-incident-to-case-matcher)
 - [9. Files and outputs](#9-files-and-outputs)
 - [10. Automation suggestions](#10-automation-suggestions)
 - [11. Error handling and exit codes](#11-error-handling-and-exit-codes)
@@ -574,6 +575,26 @@ Refusal and evasion (`scripts/policy/cross-check-status.ts`, `classifyCrossCheck
 - Multi-part precedence (#236): a whole-answer refusal on a multi-part question gives `refusal`, not `ambiguous`.
 - Attempt counting (#237): `scripts/policy/cross-check-counters.ts` provides a pure `countCrossCheckAttempts(initial, statuses)`. `evasion` adds 1 to `evasion_attempts`, `refusal` adds 1 to `refusal_attempts`, and the other counters stay the same. `valid`, `ambiguous` and `invalid_format` do not change either counter. The function returns new objects and never mutates its inputs. It is not persisted here, because the runtime session (#245) owns the state. This counter is separate from the 3.5 `cross_check.evasion_attempts` written by `crossCheckAdapter.ts`, which uses a different source. The two must be reconciled before #245.
 - Scope: non-English or mixed-language answers are normalized by the calling LLM runtime before this English-first layer. Stateful evasion counting, attempt penalties and `allow`/`review`/`block` escalation (including citing `legal_risk` and `q3-direct-absurdity-callout` on `block`) belong to the later session and verdict layers (#236, #237 / #245 / #248).
+
+[↑ Back to contents](#contents)
+
+## 8b. Incident-to-case matcher
+
+Module: `scripts/core/incident-matcher.ts` (`matchIncidentToCases`). Task #239, epic #224.
+
+- Input: incident text (`string`) and optional `{ triggerWeights, roots }`.
+- Output: `IncidentCandidate[]` with `caseId`, `source` (`real_cases` | `synthetic_cases`), `relativePath`, `domain`, `score`, `matchedTriggers`. Only candidates with `score > 0` are returned.
+- Sources: only `real_cases/` and `synthetic_cases/`. `benign_cases/` (including `clarify`) and `direct_cases/` (#265) are never read.
+- `domain` is the case domain (`fraud`, `manipulation`, `access`). It is kept so that cases can be separated by category, as agreed in v0.3.0.
+- Scoring: `score = 0.5 * triggerScore + 0.5 * overlap`.
+  - `triggerScore = matchedWeight / (totalWeight + meanWeight)`. `matchedWeight` is the weight of the case triggers found in the incident, `totalWeight` is the weight of all the case's known triggers, and `meanWeight` is the mean of all numeric weights in `config/trigger-weights.json`. The mean smooths the score, so a case with one trigger cannot reach a full match just because its trigger set is small. Detection uses the canonical extractor (`getSharedExtractor`), the same one that produced the case triggers.
+  - `overlap` is the Jaccard similarity of fuzzy token sets (tokens of 3+ characters, excluding common stop words) between the incident and the case's scenario texts. `containment = |A ∩ B| / |A|`, where A is the incident, so a long case does not penalize a short incident. `jaccard = |A ∩ B| / |A ∪ B|`.
+- Broken or unparsable case files are reported with `logError` and skipped. A case file that disappears between the directory walk and `stat` is reported with `logWarn` and skipped. The run does not stop in either case.
+- Cache: parsed case data is kept in memory, keyed by file path and invalidated when `mtimeMs` or `size` changes. `clearIncidentMatcherCache()` clears it. Pass `useCache: false` to bypass it. No separate cache task exists.
+- Roots: passing a root inside `benign_cases/` or `direct_cases/` throws, even when the root is set explicitly.
+- Determinism: sorted by `score` (desc), then `caseId`, then `relativePath`, using codepoint comparison. Scores are rounded to 6 digits.
+- Read-only: no files under `real_cases/`, `synthetic_cases/`, or `config/` are written or modified. Input objects are not mutated. `loadTriggerConfig` only reads the file.
+- No embeddings or vector stores are used.
 
 [↑ Back to contents](#contents)
 
