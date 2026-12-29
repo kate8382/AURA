@@ -5,7 +5,7 @@ import { walkJsonFilesAsync } from '../lib/bulk-io';
 import { getSharedExtractor } from '../generators/extract-triggers';
 import { fuzzyKey, unicodeTokenize } from './fuzzy-normalize';
 import { loadTriggerConfig } from './config';
-import { logError } from './logger';
+import { logError, logWarn } from './logger';
 
 /**
  * Incident-to-case matcher (Epic 3.0, #239).
@@ -68,6 +68,8 @@ function numericWeights(raw: Record<string, unknown>): Map<string, number> {
 }
 
 const MIN_TOKEN_LENGTH = 3;
+// Common function words that would inflate overlap for any pair of texts.
+const STOP_WORDS = new Set(['the', 'and', 'for', 'with', 'that', 'this', 'from', 'are', 'was', 'were', 'has', 'have', 'not', 'but', 'you', 'your', 'our', 'все', 'это', 'для', 'что', 'как', 'при', 'или', 'так']);
 const TRIGGER_WEIGHT_SHARE = 0.5;
 
 /** Fuzzy-normalized token set used for the text-overlap component. */
@@ -75,7 +77,7 @@ function tokenSet(text: string): Set<string> {
   const out = new Set<string>();
   for (const raw of unicodeTokenize(text.normalize('NFKC'))) {
     const key = fuzzyKey(raw);
-    if (key.length >= MIN_TOKEN_LENGTH) out.add(key);
+    if (key.length >= MIN_TOKEN_LENGTH && !STOP_WORDS.has(key)) out.add(key);
   }
   return out;
 }
@@ -143,7 +145,14 @@ async function parseCase(file: string): Promise<CandidateInfo | null> {
 
 async function readCandidate(file: string, useCache: boolean): Promise<CandidateInfo | null> {
   if (!useCache) return parseCase(file);
-  const stat = await fs.stat(file);
+  let stat: import('fs').Stats;
+  try {
+    stat = await fs.stat(file);
+  } catch (err) {
+    // The file was listed but removed before it could be read; skip it instead of failing the run.
+    logWarn('incident matcher skipped case file that disappeared', { file, error: err instanceof Error ? err.message : String(err) });
+    return null;
+  }
   const cached = caseCache.get(file);
   if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached.info;
   const info = await parseCase(file);

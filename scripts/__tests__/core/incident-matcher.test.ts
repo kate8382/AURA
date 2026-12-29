@@ -1,4 +1,5 @@
 import fs from 'fs';
+import fsp from 'fs/promises';
 import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
@@ -141,5 +142,28 @@ describe('matchIncidentToCases', () => {
     clearIncidentMatcherCache();
     const uncached = await matchIncidentToCases('wire transfer urgency', { roots: roots(), triggerWeights: {}, useCache: false });
     expect(uncached).toEqual(cached);
+  });
+
+  test('stop words alone do not create overlap', async () => {
+    writeCase(realDir, 'a.json', 'CASE-A', ['the company and the team are not ready for this']);
+    const results = await matchIncidentToCases('the and for with this that', { roots: roots(), triggerWeights: {} });
+    expect(results).toEqual([]);
+  });
+
+  test('skips a case file that disappears before it is read', async () => {
+    writeCase(synthDir, 'ok.json', 'OK', ['wire transfer urgency']);
+    writeCase(realDir, 'gone.json', 'GONE', ['wire transfer urgency']);
+    const realStat = fsp.stat;
+    const statSpy = jest.spyOn(fsp, 'stat');
+    statSpy.mockImplementation(async (p: fs.PathLike) => {
+      if (String(p).endsWith('gone.json')) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      return realStat(p);
+    });
+    try {
+      const results = await matchIncidentToCases('wire transfer urgency', { roots: roots(), triggerWeights: {} });
+      expect(results.map((c) => c.caseId)).toEqual(['OK']);
+    } finally {
+      statSpy.mockRestore();
+    }
   });
 });
