@@ -585,11 +585,15 @@ Module: `scripts/core/incident-matcher.ts` (`matchIncidentToCases`). Task #239, 
 - Input: incident text (`string`) and optional `{ triggerWeights, roots }`.
 - Output: `IncidentCandidate[]` with `caseId`, `source` (`real_cases` | `synthetic_cases`), `relativePath`, `domain`, `score`, `matchedTriggers`. Only candidates with `score > 0` are returned.
 - Sources: only `real_cases/` and `synthetic_cases/`. `benign_cases/` (including `clarify`) and `direct_cases/` (#265) are never read.
+- `domain` is the case domain (`fraud`, `manipulation`, `access`). It is kept so that cases can be separated by category, as agreed in v0.3.0.
 - Scoring: `score = 0.5 * triggerScore + 0.5 * overlap`.
-  - `triggerScore` is the weight of the case triggers found in the incident divided by the total weight of the case's known triggers. Weights come from `config/trigger-weights.json`. Detection uses the canonical extractor (`getSharedExtractor`), the same one that produced the case triggers.
-  - `overlap` is the Jaccard similarity of fuzzy token sets (tokens of 3+ characters) between the incident and the case's scenario texts.
+  - `triggerScore = matchedWeight / (totalWeight + meanWeight)`. `matchedWeight` is the weight of the case triggers found in the incident, `totalWeight` is the weight of all the case's known triggers, and `meanWeight` is the mean of all numeric weights in `config/trigger-weights.json`. The mean smooths the score, so a case with one trigger cannot reach a full match just because its trigger set is small. Detection uses the canonical extractor (`getSharedExtractor`), the same one that produced the case triggers.
+  - `overlap = 0.5 * containment + 0.5 * jaccard` over fuzzy token sets (tokens of 3+ characters) between the incident and the case's scenario texts. `containment = |A ∩ B| / |A|`, where A is the incident, so a long case does not penalize a short incident. `jaccard = |A ∩ B| / |A ∪ B|`.
+- Broken or unparsable case files are reported with `logError` and skipped. The run does not stop. This matches the validator, which counts such files as invalid.
+- Cache: parsed case data is kept in memory, keyed by file path and invalidated when `mtimeMs` or `size` changes. `clearIncidentMatcherCache()` clears it. Pass `useCache: false` to bypass it. No separate cache task exists.
+- Roots: passing a root inside `benign_cases/` or `direct_cases/` throws, even when the root is set explicitly.
 - Determinism: sorted by `score` (desc), then `caseId`, then `relativePath`, using codepoint comparison. Scores are rounded to 6 digits.
-- Read-only: no files under `real_cases/`, `synthetic_cases/`, or `config/` are written or modified. Input objects are not mutated.
+- Read-only: no files under `real_cases/`, `synthetic_cases/`, or `config/` are written or modified. Input objects are not mutated. `loadTriggerConfig` only reads the file.
 - No embeddings or vector stores are used.
 
 [↑ Back to contents](#contents)

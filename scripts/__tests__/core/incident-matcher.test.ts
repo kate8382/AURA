@@ -2,8 +2,9 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
-import { matchIncidentToCases } from '../../core/incident-matcher';
-import { CONFIG_DIR, REAL_CASES_DIR, SYNTHETIC_CASES_DIR } from '../../lib/paths';
+import { matchIncidentToCases, clearIncidentMatcherCache } from '../../core/incident-matcher';
+import { loadTriggerConfig } from '../../core/config';
+import { CONFIG_DIR, REPO_ROOT } from '../../lib/paths';
 
 function listFiles(dir: string): string[] {
   if (!fs.existsSync(dir)) return [];
@@ -25,57 +26,120 @@ function digest(files: string[]): string {
   return h.digest('hex');
 }
 
-function realCaseText(caseId: string): { text: string } {
-  const file = listFiles(REAL_CASES_DIR).find((f) => path.basename(f, '.json') === caseId);
-  if (!file) throw new Error(`fixture case ${caseId} not found`);
-  const data = JSON.parse(fs.readFileSync(file, 'utf8'));
-  return { text: data.scenarios.map((s: { text: string }) => s.text).join('\n') };
+function writeCase(dir: string, name: string, caseId: string, texts: string[], triggers: string[] = []): string {
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, name);
+  const scenarios = texts.map((text) => ({ text, triggers }));
+  fs.writeFileSync(file, JSON.stringify({ case_id: caseId, scenarios }));
+  return file;
 }
 
 describe('matchIncidentToCases', () => {
-  test('ranks the source real case first for its own scenario text', async () => {
-    const { text } = realCaseText('RC-A-001');
-    const results = await matchIncidentToCases(text);
-    expect(results[0]?.caseId).toBe('RC-A-001');
+  let tmp: string;
+  let realDir: string;
+  let synthDir: string;
+
+  beforeEach(() => {
+    clearIncidentMatcherCache();
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'matcher-'));
+    realDir = path.join(tmp, 'real_cases');
+    synthDir = path.join(tmp, 'synthetic_cases');
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  const roots = () => [
+    { source: 'real_cases' as const, dir: realDir },
+    { source: 'synthetic_cases' as const, dir: synthDir },
+  ];
+
+  test('ranks the case with the closest text first', async () => {
+    writeCase(realDir, 'a.json', 'CASE-A', ['urgent wire transfer to an unknown beneficiary account']);
+    writeCase(synthDir, 'b.json', 'CASE-B', ['garden watering schedule for tomatoes and basil']);
+    const results = await matchIncidentToCases('urgent wire transfer to beneficiary account', {
+      roots: roots(),
+      triggerWeights: {},
+    });
+    expect(results[0]?.caseId).toBe('CASE-A');
     expect(results[0]?.source).toBe('real_cases');
+    expect(results.map((c) => c.caseId)).not.toContain('CASE-B');
+  });
+
+  test('containment keeps a short incident matched against a long case', async () => {
+    const longText = [
+      'urgent wire transfer to beneficiary account',
+      'quarterly budget review with several unrelated departments and long agenda items',
+      'travel reimbursement policy updates and expense categories for the next fiscal year',
+    ].join(' ');
+    writeCase(realDir, 'long.json', 'LONG', [longText]);
+    writeCase(synthDir, 'other.json', 'OTHER', ['holiday party planning and catering choices']);
+    const results = await matchIncidentToCases('urgent wire transfer', { roots: roots(), triggerWeights: {} });
+    expect(results[0]?.caseId).toBe('LONG');
+    expect(results[0]?.score).toBeGreaterThan(0);
   });
 
   test('orders equal scores by case id and path (deterministic tie-breaker)', async () => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'matcher-'));
-    try {
-      const dirB = path.join(tmp, 'b');
-      const dirA = path.join(tmp, 'a');
-      fs.mkdirSync(dirB);
-      fs.mkdirSync(dirA);
-      const scenarios = [{ text: 'wire transfer urgency', triggers: [] }];
-      fs.writeFileSync(path.join(dirB, 'x.json'), JSON.stringify({ case_id: 'X-2', scenarios }));
-      fs.writeFileSync(path.join(dirA, 'y.json'), JSON.stringify({ case_id: 'X-1', scenarios }));
-      const roots = [
-        { source: 'real_cases' as const, dir: dirB },
-        { source: 'synthetic_cases' as const, dir: dirA },
-      ];
-      const first = await matchIncidentToCases('wire transfer urgency', { roots, triggerWeights: {} });
-      const second = await matchIncidentToCases('wire transfer urgency', { roots, triggerWeights: {} });
-      expect(first.map((c) => c.caseId)).toEqual(['X-1', 'X-2']);
-      expect(second).toEqual(first);
-    } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
-    }
+    const scenarios = ['wire transfer urgency'];
+    writeCase(realDir, 'x.json', 'X-2', scenarios);
+    writeCase(synthDir, 'y.json', 'X-1', scenarios);
+    const first = await matchIncidentToCases('wire transfer urgency', { roots: roots(), triggerWeights: {} });
+    const second = await matchIncidentToCases('wire transfer urgency', { roots: roots(), triggerWeights: {} });
+    expect(first.map((c) => c.caseId)).toEqual(['X-1', 'X-2']);
+    expect(second).toEqual(first);
   });
 
-  test('never returns benign_cases entries', async () => {
-    const { text } = realCaseText('RC-A-001');
-    const results = await matchIncidentToCases(text);
-    for (const c of results) {
-      expect(['real_cases', 'synthetic_cases']).toContain(c.source);
-      expect(c.relativePath).not.toMatch(/benign/i);
-    }
+  test('rejects benign_cases roots, including nested paths', async () => {
+    const benign = path.join(REPO_ROOT, 'benign_cases');
+    await expect(
+      matchIncidentToCases('anything', { roots: [{ source: 'real_cases', dir: benign }], triggerWeights: {} }),
+    ).rejects.toThrow(/must not read/);
+    await expect(
+      matchIncidentToCases('anything', {
+        roots: [{ source: 'real_cases', dir: path.join(benign, 'clarify', 'real') }],
+        triggerWeights: {},
+      }),
+    ).rejects.toThrow(/must not read/);
   });
 
-  test('is read-only: case files and config are unchanged after a run', async () => {
-    const watched = [...listFiles(REAL_CASES_DIR), ...listFiles(SYNTHETIC_CASES_DIR), ...listFiles(CONFIG_DIR)];
+  test('skips invalid JSON files without failing the run', async () => {
+    fs.mkdirSync(realDir, { recursive: true });
+    fs.writeFileSync(path.join(realDir, 'broken.json'), '{ not json');
+    writeCase(synthDir, 'ok.json', 'OK', ['wire transfer urgency']);
+    const results = await matchIncidentToCases('wire transfer urgency', { roots: roots(), triggerWeights: {} });
+    expect(results.map((c) => c.caseId)).toEqual(['OK']);
+  });
+
+  test('does not write to disk, including loading the trigger config', async () => {
+    writeCase(realDir, 'a.json', 'CASE-A', ['wire transfer urgency']);
+    const watched = listFiles(CONFIG_DIR);
     const before = digest(watched);
-    await matchIncidentToCases(realCaseText('RC-M-001').text);
+    const writeSpy = jest.spyOn(fs, 'writeFileSync');
+    const appendSpy = jest.spyOn(fs, 'appendFileSync');
+    try {
+      loadTriggerConfig();
+      await matchIncidentToCases('wire transfer urgency', { roots: roots() });
+      expect(writeSpy).not.toHaveBeenCalled();
+      expect(appendSpy).not.toHaveBeenCalled();
+    } finally {
+      writeSpy.mockRestore();
+      appendSpy.mockRestore();
+    }
     expect(digest(watched)).toBe(before);
+  });
+
+  test('cache picks up changed case files and can be bypassed', async () => {
+    const file = writeCase(realDir, 'a.json', 'CASE-A', ['wire transfer urgency']);
+    const first = await matchIncidentToCases('wire transfer urgency', { roots: roots(), triggerWeights: {} });
+    expect(first[0]?.caseId).toBe('CASE-A');
+
+    fs.writeFileSync(file, JSON.stringify({ case_id: 'CASE-A-RENAMED', scenarios: [{ text: 'wire transfer urgency with extra words', triggers: [] }] }));
+    const cached = await matchIncidentToCases('wire transfer urgency', { roots: roots(), triggerWeights: {} });
+    expect(cached[0]?.caseId).toBe('CASE-A-RENAMED');
+
+    clearIncidentMatcherCache();
+    const uncached = await matchIncidentToCases('wire transfer urgency', { roots: roots(), triggerWeights: {}, useCache: false });
+    expect(uncached).toEqual(cached);
   });
 });
