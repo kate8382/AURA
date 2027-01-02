@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { REPO_ROOT } from '../lib/paths';
 import { logError, logInfo, runCli } from '../core/logger';
+import { checkSignalQuestionMetadata } from '../core/question-template';
 import { normalizeTriggerIdentity } from '../generators/extract-triggers';
 
 // Validation utilities for trigger extraction and signal mapping
@@ -175,6 +176,11 @@ export function validateTriggers(options: ValidateTriggersOptions = {}): Validat
       if (typeof objId === 'string' && objId !== sid) {
         addWarning('naming', `Signal object id "${objId}" does not match map key "${sid}"`);
       }
+    }
+
+    const questionMetaError = checkSignalQuestionMetadata(sid, signalVal);
+    if (questionMetaError) {
+      addError('syntax', `Signal "${sid}" has invalid question metadata: ${questionMetaError}`);
     }
 
     const trgs: unknown[] = Array.isArray(signalVal)

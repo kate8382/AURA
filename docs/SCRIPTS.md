@@ -20,6 +20,7 @@ high-level commands and links to this file.
 - [8b. Incident-to-case matcher](#8b-incident-to-case-matcher)
 - [8c. Offline review queue](#8c-offline-review-queue)
 - [8d. Stored cross-check question selection](#8d-stored-cross-check-question-selection)
+- [8e. Question template and type validation](#8e-question-template-and-type-validation)
 - [9. Files and outputs](#9-files-and-outputs)
 - [10. Automation suggestions](#10-automation-suggestions)
 - [11. Error handling and exit codes](#11-error-handling-and-exit-codes)
@@ -637,6 +638,25 @@ Module: `scripts/core/select-stored-question.ts` (`selectStoredQuestions`). Task
 - `trigger_refs` (optional, in `schemas/per-case-schema.json`): a non-empty array (`minItems: 1`) of unique, non-empty strings. Each value must be a trigger in `config/signal-mapping.json`. `validate-percases` checks this and accepts a question without the field.
 - Known limitation: no existing case declares `trigger_refs` yet. Until it is backfilled (a separate step, see `.github/ISSUE/v0.5.0/`), every missing signal goes to `generationRequests`.
 - Out of scope: backfilling `trigger_refs` in existing cases, and the generator itself (3.5).
+
+## 8e. Question template and type validation
+
+Module: `scripts/core/question-template.ts` (`buildQuestionTemplate`, `validateFilledQuestion`, `loadLeadingQuestionRules`, `checkSignalQuestionMetadata`). Task #242, epic #224, depends on 3.4 (#241) and 1.1, prerequisite for 3.6.
+
+- Purpose: turn a `GenerationRequest` `{ caseId, signalId }` (from `selectStoredQuestions`, 8d) into a question template, and check a filled question against it. Functions are pure and synchronous: no LLM, no writes to cases or configs, no input mutation.
+- Question metadata on a signal in `config/signal-mapping.json` (optional, existing entries need no change):
+  - `question_type`: one of `boolean`, `enum`, `number`, `string`, `datetime`. Default when absent: `string`.
+  - `allowed_values`: required, non-empty and unique for `enum`; forbidden for other types. The rules come from the 1.1 contract (`assertCrossCheckQuestion`).
+  - `npm run validate:triggers` reports broken metadata as a `syntax` error, using the same check.
+- Template: `{ id, title, type, allowed_values?, signal_id }`. `id` is `q<N>-<signal-slug>`, where `N` is one above the largest existing `q<N>-` id of the case. `title` is the signal `description` (or the signal id when empty). `signal_id` is runtime-only and is not written to stored questions.
+- Validation (`validateFilledQuestion`) returns `{ ok: true }` or every failure with its rule code. It never throws for a bad question:
+  - `id_changed`, `type_changed`, `allowed_values_changed`: the filled question must keep the template's id, type, and `allowed_values` (same order).
+  - 1.1 codes (`invalid_title`, `invalid_full_text`, `enum_requires_allowed_values`, and others): from `assertCrossCheckQuestion`.
+  - `names_expected_value`: the `title` or a `full_text` line names an enum value, or `true`/`false` for a boolean.
+  - `leading_prefix` and `contains_answer_hint`: anti-leading rules from the config below.
+  - The checks run on `title` and on every `full_text` line, including `A:`/`B:` arrays. Failures name the field, for example `full_text[1]`.
+- Leading-question rules: `config/leading-question-rules.json` holds `leading_prefixes` and `answer_hints`. Add phrases there to extend the rules without changing code. Matching is case-insensitive, normalizes Unicode (NFC) and apostrophes, and matches whole words only. `leading_prefixes` must match at the start of a sentence. Branch labels such as `A:` and `B:` in `full_text` are stripped before the prefix check, so `B: Surely ...` is flagged. The dictionary is English-only; translating it is out of scope. Neutral clarifications such as `you mean` and `it seems` are intentionally not listed, to avoid false positives. `loadLeadingQuestionRules` throws `QuestionTemplateError` with rule `rules_config_invalid` when the file is missing or malformed.
+- Out of scope: the generator that calls these functions and the public API in `src/index.ts` (3.6), and filling `question_type` or `allowed_values` for existing signals (they keep the `string` default).
 
 ## 9. Files and outputs
 
