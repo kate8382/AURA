@@ -1,7 +1,7 @@
 import fs from 'fs/promises';
 import path from 'path';
 import Ajv, { ValidateFunction } from 'ajv';
-import { SCHEMAS_DIR } from '../lib/paths';
+import { SCHEMAS_DIR, CONFIG_DIR } from '../lib/paths';
 import { loadNoticeSources, NoticeSources, NOTICE_PATH } from '../lib/notice';
 import { CASE_ID_PATTERN, DOMAIN_BY_LETTER, isRealCasePath, parseCaseId } from '../lib/case-id';
 import { BENIGN_CASES_DIR, BENIGN_CLARIFY_DIR } from '../lib/cases-cli';
@@ -42,6 +42,7 @@ function asDoc(input: unknown): CaseDoc {
 
 export class ValidatePerCases {
   private ajv: Ajv;
+  private triggerVocabulary?: ReadonlySet<string>;
   constructor() {
     this.ajv = new Ajv({ allErrors: true, strict: false });
   }
@@ -133,6 +134,49 @@ export class ValidatePerCases {
       seen.add(id);
     }
     return errors;
+  }
+
+  // Optional question.trigger_refs must be an array of known trigger labels from config/signal-mapping.json.
+  // Absent field is valid: legacy cases do not declare it.
+  validateTriggerRefs(input: unknown, p: string, vocabulary: ReadonlySet<string>): string[] {
+    const questions: unknown = asDoc(input).cross_check?.questions;
+    if (!Array.isArray(questions)) return [];
+    const errors: string[] = [];
+    for (const q of questions) {
+      if (!isRecord(q) || q.trigger_refs === undefined) continue;
+      if (!Array.isArray(q.trigger_refs)) {
+        errors.push(`${path.basename(p)}: cross_check question "${String(q.id)}" trigger_refs must be an array of strings`);
+        continue;
+      }
+      for (const ref of q.trigger_refs) {
+        if (typeof ref !== 'string' || !vocabulary.has(ref)) {
+          errors.push(`${path.basename(p)}: cross_check question "${String(q.id)}" trigger_refs contains unknown trigger ${JSON.stringify(ref)}`);
+        }
+      }
+    }
+    return errors;
+  }
+
+  // Trigger vocabulary = every trigger label listed under signals.*.triggers in config/signal-mapping.json.
+  async loadTriggerVocabulary(): Promise<ReadonlySet<string>> {
+    if (!this.triggerVocabulary) {
+      const mappingPath = path.join(CONFIG_DIR, 'signal-mapping.json');
+      let raw: { signals?: Record<string, { triggers?: unknown }> };
+      try {
+        raw = JSON.parse(await fs.readFile(mappingPath, 'utf8')) as typeof raw;
+      } catch (e) {
+        const reason = e instanceof Error ? e.message : String(e);
+        throw new Error(`cannot load trigger vocabulary from ${mappingPath}: ${reason}`);
+      }
+      const vocab = new Set<string>();
+      for (const signal of Object.values(raw.signals ?? {})) {
+        for (const t of Array.isArray(signal.triggers) ? signal.triggers : []) {
+          if (typeof t === 'string') vocab.add(t);
+        }
+      }
+      this.triggerVocabulary = vocab;
+    }
+    return this.triggerVocabulary;
   }
 
   // Benign cases under benign_cases/: a safe-case label, no hard cross-check, and no restriction on the answer.
@@ -263,7 +307,8 @@ export class ValidatePerCases {
         ...this.validateCaseIdConsistency(obj, p),
         ...this.validateBenignCase(obj, p),
         ...this.validateQuestionPlaceholders(obj, p),
-        ...this.validateQuestionIds(obj, p)
+        ...this.validateQuestionIds(obj, p),
+        ...this.validateTriggerRefs(obj, p, await this.loadTriggerVocabulary())
       ];
       if (caseIdErrors.length > 0) {
         return { ok: false, errs: caseIdErrors };
