@@ -3,7 +3,8 @@ import fsp from 'fs/promises';
 import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
-import { matchIncidentToCases, clearIncidentMatcherCache, listMissingCandidateSignals, IncidentCandidate } from '../../core/incident-matcher';
+import { matchIncidentToCases, clearIncidentMatcherCache, listMissingCandidateSignals } from '../../core/incident-matcher';
+import type { IncidentCandidate } from '../../core/incident-matcher';
 import { loadTriggerConfig } from '../../core/config';
 import { CONFIG_DIR, REPO_ROOT } from '../../lib/paths';
 
@@ -179,6 +180,14 @@ describe('matchIncidentToCases', () => {
     expect(sig?.signalIds).toEqual(['a:one', 'b:two']);
     expect(results.find((c) => c.caseId === 'NONE')?.signalIds).toEqual([]);
   });
+
+  test('mutating returned signalIds does not change the cached case data', async () => {
+    writeCase(realDir, 'a.json', 'CASE-A', ['wire transfer urgency']);
+    const first = await matchIncidentToCases('wire transfer urgency', { roots: roots(), triggerWeights: {} });
+    first[0]!.signalIds.push('injected:signal');
+    const second = await matchIncidentToCases('wire transfer urgency', { roots: roots(), triggerWeights: {} });
+    expect(second[0]?.signalIds).toEqual([]);
+  });
 });
 
 describe('listMissingCandidateSignals', () => {
@@ -210,6 +219,12 @@ describe('listMissingCandidateSignals', () => {
   test('normalizes incident ids (trim, dedupe, codepoint order) and sorts missing ids', () => {
     const out = listMissingCandidateSignals([cand('A', ['c:3', 'a:1', 'b:2', 'a:1'])], [' b:2 ', 'b:2', '', '  ']);
     expect(out[0]?.missingSignalIds).toEqual(['a:1', 'c:3']);
+  });
+
+  test('orders astral characters by codepoint, not by UTF-16 code unit', () => {
+    // U+1F600 is stored as surrogates D83D DE00, which a UTF-16 comparison would place before U+FF5E.
+    const out = listMissingCandidateSignals([cand('A', ['\u{1F600}', '\uFF5E'])], []);
+    expect(out[0]?.missingSignalIds).toEqual(['\uFF5E', '\u{1F600}']);
   });
 
   test('keeps candidate order and does not mutate inputs', () => {

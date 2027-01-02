@@ -77,8 +77,18 @@ function numericWeights(raw: Record<string, unknown>): Map<string, number> {
   return out;
 }
 
-// Codepoint comparison keeps the order independent of the host locale.
-const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+// Codepoint comparison keeps the order independent of the host locale. Plain `<` compares UTF-16
+// code units, which orders characters outside the BMP differently from their codepoints.
+function cmp(a: string, b: string): number {
+  const x = [...a];
+  const y = [...b];
+  const n = Math.min(x.length, y.length);
+  for (let i = 0; i < n; i++) {
+    const d = x[i].codePointAt(0)! - y[i].codePointAt(0)!;
+    if (d !== 0) return d;
+  }
+  return x.length - y.length;
+}
 
 /** Trimmed, non-empty, unique string ids in codepoint order. Non-string entries are ignored. */
 function normalizeSignalIds(values: readonly unknown[]): string[] {
@@ -223,7 +233,8 @@ export async function matchIncidentToCases(incidentText: string, options: MatchO
         domain: info.domain,
         score,
         matchedTriggers: matched,
-        signalIds: info.signalIds,
+        // Copy, so callers cannot change the cached case data.
+        signalIds: [...info.signalIds],
       });
     }
   }
