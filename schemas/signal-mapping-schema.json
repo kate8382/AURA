@@ -59,7 +59,16 @@
               "uniqueItems": true
             }
           },
-          "additionalProperties": true
+          "additionalProperties": true,
+          "if": {
+            "not": {
+              "properties": { "question_type": { "const": "enum" } },
+              "required": ["question_type"]
+            }
+          },
+          "then": {
+            "not": { "required": ["allowed_values"] }
+          }
         }
       },
       "additionalProperties": false

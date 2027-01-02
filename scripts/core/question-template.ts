@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { CONFIG_DIR } from '../lib/paths';
@@ -88,28 +89,48 @@ function toNormalizedList(value: unknown): string[] | null {
   return items.every((v) => v.length > 0) ? items : null;
 }
 
+// Duplicates are checked after trim/lowercase/NFC, so "Surely" and "surely " count as one entry.
+function assertNoDuplicates(filePath: string, key: string, items: string[]): void {
+  const duplicate = items.find((item, index) => items.indexOf(item) !== index);
+  if (duplicate !== undefined) {
+    throw new QuestionTemplateError('rules_config_invalid', `${filePath} ${key} has a duplicate entry "${duplicate}"`);
+  }
+}
+
 /**
  * Loads the leading-question dictionary (prefixes and answer hints). Throws QuestionTemplateError
- * (`rules_config_invalid`) when the file is missing, is not JSON, or has the wrong shape.
+ * (`rules_config_invalid`) when the file is missing, is not JSON, has the wrong shape, or repeats an entry.
  */
 export function loadLeadingQuestionRules(filePath: string = LEADING_QUESTION_RULES_PATH): LeadingQuestionRules {
-  const fail = (reason: string): never => {
-    throw new QuestionTemplateError('rules_config_invalid', `${filePath} ${reason}`);
-  };
   let raw: unknown;
   try {
     raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
   } catch (e) {
-    fail(`cannot be read as JSON: ${e instanceof Error ? e.message : String(e)}`);
+    throw new QuestionTemplateError(
+      'rules_config_invalid',
+      `${filePath} cannot be read as JSON: ${e instanceof Error ? e.message : String(e)}`
+    );
   }
   if (!isRecord(raw)) {
     throw new QuestionTemplateError('rules_config_invalid', `${filePath} must be a JSON object`);
   }
   const prefixes = toNormalizedList(raw.leading_prefixes);
+  if (!prefixes) {
+    throw new QuestionTemplateError(
+      'rules_config_invalid',
+      `${filePath} leading_prefixes must be a non-empty array of non-empty strings`
+    );
+  }
   const hints = toNormalizedList(raw.answer_hints);
-  if (!prefixes) fail('leading_prefixes must be a non-empty array of non-empty strings');
-  if (!hints) fail('answer_hints must be a non-empty array of non-empty strings');
-  return { leadingPrefixes: prefixes!, answerHints: hints! };
+  if (!hints) {
+    throw new QuestionTemplateError(
+      'rules_config_invalid',
+      `${filePath} answer_hints must be a non-empty array of non-empty strings`
+    );
+  }
+  assertNoDuplicates(filePath, 'leading_prefixes', prefixes);
+  assertNoDuplicates(filePath, 'answer_hints', hints);
+  return { leadingPrefixes: prefixes, answerHints: hints };
 }
 
 // Candidate shaped like a cross-check question, so the 1.1 guard validates signal metadata.
@@ -139,12 +160,13 @@ export function checkSignalQuestionMetadata(signalId: string, signal: unknown): 
 
 /**
  * Builds a question template for one gap. Type defaults to `string` when the signal has no question_type.
- * The id is `q<N>-<signal-slug>` with N one above the largest existing `q<N>-` id of the case.
+ * The id is `q<N>-<signal-slug>-<hash8>`: N is one above the largest existing `q<N>-` id, and the hash is
+ * taken from the raw signalId, so signals that differ only by case (`a:One`, `a:one`) get different ids.
  */
 export function buildQuestionTemplate(
   request: GenerationRequest,
   signalMapping: SignalMappingWithQuestions,
-  existingQuestionIds: readonly string[] = [],
+  existingQuestionIds: readonly string[],
 ): QuestionTemplate {
   const signal = signalMapping.signals[request.signalId];
   if (!isRecord(signal)) {
@@ -164,9 +186,10 @@ export function buildQuestionTemplate(
     const match = /^q([1-9][0-9]*)-/.exec(id);
     if (match) next = Math.max(next, Number(match[1]) + 1);
   }
+  const hash = createHash('sha256').update(request.signalId, 'utf8').digest('hex').slice(0, 8);
 
   return {
-    id: `q${next}-${slug}`,
+    id: `q${next}-${slug}-${hash}`,
     title: candidate.title,
     type: candidate.type,
     ...(candidate.allowed_values !== undefined ? { allowed_values: [...(candidate.allowed_values as string[])] } : {}),
@@ -184,16 +207,15 @@ export function validateFilledQuestion(
   filled: unknown,
   rules: LeadingQuestionRules,
 ): FilledQuestionResult {
+  const failures: QuestionValidationFailure[] = [];
   try {
     assertCrossCheckQuestion(filled);
   } catch (e) {
-    if (e instanceof CrossCheckQuestionContractError) {
-      return { ok: false, failures: [{ rule: e.rule, message: e.message }] };
-    }
-    throw e;
+    if (!(e instanceof CrossCheckQuestionContractError)) throw e;
+    failures.push({ rule: e.rule, message: e.message });
   }
-  const q = filled as Record<string, unknown>;
-  const failures: QuestionValidationFailure[] = [];
+  if (!isRecord(filled)) return { ok: false, failures };
+  const q = filled;
 
   if (q.id !== template.id) {
     failures.push({ rule: 'id_changed', message: `id must stay ${template.id}, got ${String(q.id)}` });
@@ -213,27 +235,37 @@ export function validateFilledQuestion(
     failures.push({ rule: 'allowed_values_changed', message: 'allowed_values must match the template' });
   }
 
-  const sources: [string, string][] = [['title', String(q.title)]];
+  const sources: [string, string][] = [];
+  if (typeof q.title === 'string') sources.push(['title', q.title]);
   if (typeof q.full_text === 'string') sources.push(['full_text', q.full_text]);
-  if (Array.isArray(q.full_text)) q.full_text.forEach((line, i) => sources.push([`full_text[${i}]`, String(line)]));
-
-  const namedValues =
-    template.type === 'enum' ? template.allowed_values ?? [] : template.type === 'boolean' ? ['true', 'false'] : [];
+  if (Array.isArray(q.full_text)) {
+    q.full_text.forEach((line, i) => {
+      if (typeof line === 'string') sources.push([`full_text[${i}]`, line]);
+    });
+  }
 
   for (const [where, text] of sources) {
     const normalized = normalizeText(text);
-    // A:/B: branch labels precede the sentence; the prefix rule looks at the sentence itself.
-    const sentence = normalized.replace(/^[a-z]\s*:\s*/, '');
-    for (const value of namedValues) {
-      if (containsPhrase(normalized, normalizeText(value))) {
-        failures.push({ rule: 'names_expected_value', message: `${where} names the value "${value}"` });
+
+    // Enum: listing all allowed values is neutral; naming exactly one of them points at an answer.
+    // Boolean: naming true or false is always flagged (kept as-is by design, see docs/SCRIPTS.md).
+    const candidates = template.type === 'enum' ? template.allowed_values ?? [] : template.type === 'boolean' ? ['true', 'false'] : [];
+    const named = candidates.filter((value) => containsPhrase(normalized, normalizeText(value)));
+    const flagged = template.type === 'enum' ? named.length === 1 : named.length > 0;
+    if (flagged) {
+      failures.push({ rule: 'names_expected_value', message: `${where} names the value "${named[0]}"` });
+    }
+
+    // Each sentence is checked on its own, after an A:/B: branch label is removed.
+    for (const sentenceRaw of normalized.split(/(?<=[.!?])\s+/)) {
+      const sentence = sentenceRaw.replace(/^[a-z]\s*:\s*/, '');
+      for (const prefix of rules.leadingPrefixes) {
+        if (containsPhrase(sentence, normalizeText(prefix), true)) {
+          failures.push({ rule: 'leading_prefix', message: `${where} starts with leading wording "${prefix}"` });
+        }
       }
     }
-    for (const prefix of rules.leadingPrefixes) {
-      if (containsPhrase(sentence, normalizeText(prefix), true)) {
-        failures.push({ rule: 'leading_prefix', message: `${where} starts with leading wording "${prefix}"` });
-      }
-    }
+
     for (const hint of rules.answerHints) {
       if (containsPhrase(normalized, hint)) {
         failures.push({ rule: 'contains_answer_hint', message: `${where} contains answer hint "${hint}"` });
@@ -243,3 +275,4 @@ export function validateFilledQuestion(
 
   return failures.length === 0 ? { ok: true } : { ok: false, failures };
 }
+

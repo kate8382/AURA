@@ -1,6 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import Ajv from 'ajv';
 import {
   buildQuestionTemplate,
   checkSignalQuestionMetadata,
@@ -30,12 +31,12 @@ const mapping: SignalMappingWithQuestions = {
 };
 
 const enumTemplate = buildQuestionTemplate({ caseId: 'case-1', signalId: 'b:color' }, mapping, ['q1-x']);
-const stringTemplate = buildQuestionTemplate({ caseId: 'case-1', signalId: 'a:one' }, mapping);
+const stringTemplate = buildQuestionTemplate({ caseId: 'case-1', signalId: 'a:one' }, mapping, []);
 
 describe('buildQuestionTemplate', () => {
   test('defaults the type to string when the signal has no question_type', () => {
     expect(stringTemplate).toEqual({
-      id: 'q1-a-one',
+      id: expect.stringMatching(/^q1-a-one-[0-9a-f]{8}$/),
       title: 'Does the target use TLS?',
       type: 'string',
       signal_id: 'a:one',
@@ -44,7 +45,7 @@ describe('buildQuestionTemplate', () => {
 
   test('copies enum type and allowed_values and continues the id sequence', () => {
     expect(enumTemplate).toEqual({
-      id: 'q2-b-color',
+      id: expect.stringMatching(/^q2-b-color-[0-9a-f]{8}$/),
       title: 'Which colour is the sample?',
       type: 'enum',
       allowed_values: ['red', 'green'],
@@ -52,8 +53,22 @@ describe('buildQuestionTemplate', () => {
     });
   });
 
+  test('gives different ids to signals that differ only by case', () => {
+    const upper = { signals: { ...mapping.signals, 'a:One': { description: 'Other', triggers: [] } } };
+    const lower = buildQuestionTemplate({ caseId: 'c', signalId: 'a:one' }, upper, []);
+    const mixed = buildQuestionTemplate({ caseId: 'c', signalId: 'a:One' }, upper, []);
+    expect(lower.id).not.toBe(mixed.id);
+  });
+
+  test('requires the existing id list', () => {
+    expect(() =>
+      // @ts-expect-error the id list is required
+      buildQuestionTemplate({ caseId: 'c', signalId: 'a:one' }, mapping)
+    ).toThrow();
+  });
+
   test('throws a typed error for an unknown signal', () => {
-    expect(() => buildQuestionTemplate({ caseId: 'c', signalId: 'missing' }, mapping)).toThrow(QuestionTemplateError);
+    expect(() => buildQuestionTemplate({ caseId: 'c', signalId: 'missing' }, mapping, [])).toThrow(QuestionTemplateError);
   });
 });
 
@@ -124,6 +139,50 @@ describe('validateFilledQuestion', () => {
     validateFilledQuestion(enumTemplate, filled, rules);
     expect(JSON.stringify({ filled, enumTemplate })).toBe(snapshot);
   });
+
+  test('returns contract and rule failures together in one call', () => {
+    const result = validateFilledQuestion(
+      enumTemplate,
+      { ...valid(), title: 'Isn\'t it the colour of the sample?', full_text: 42 },
+      rules
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      const seen = result.failures.map((f) => f.rule);
+      expect(seen).toContain('invalid_full_text');
+      expect(seen).toContain('leading_prefix');
+    }
+  });
+
+  test('checks every sentence for leading wording', () => {
+    const result = validateFilledQuestion(
+      stringTemplate,
+      { id: stringTemplate.id, title: 'Is it so? Surely you agree', type: 'string' },
+      rules
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.failures.map((f) => f.rule)).toContain('leading_prefix');
+  });
+
+  test('does not block an enum question that lists all allowed values', () => {
+    const result = validateFilledQuestion(
+      enumTemplate,
+      { ...valid(), title: 'Is the sample red or green?' },
+      rules
+    );
+    expect(result).toEqual({ ok: true });
+  });
+
+  test('blocks a boolean question that names true or false', () => {
+    const boolTemplate = buildQuestionTemplate({ caseId: 'c', signalId: 'c:flag' }, mapping, []);
+    const result = validateFilledQuestion(
+      boolTemplate,
+      { id: boolTemplate.id, title: 'Is the flag set, true or false?', type: 'boolean' },
+      rules
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.failures.map((f) => f.rule)).toContain('names_expected_value');
+  });
 });
 
 describe('leading wording with the repository dictionary', () => {
@@ -182,6 +241,29 @@ describe('loadLeadingQuestionRules', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test('rejects duplicates after trim and lowercase', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-rules-'));
+    try {
+      const dup = path.join(dir, 'dup.json');
+      fs.writeFileSync(dup, JSON.stringify({ leading_prefixes: ['Surely', ' surely '], answer_hints: ['x'] }));
+      expect(() => loadLeadingQuestionRules(dup)).toThrow(/duplicate entry "surely"/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('schemas/signal-mapping-schema.json question metadata', () => {
+  const schema = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../schemas/signal-mapping-schema.json'), 'utf8'));
+  const validate = new Ajv({ strict: false }).compile(schema);
+  const doc = (signal: Record<string, unknown>) => ({ signals: { 'a:one': { id: 'a:one', description: 'x', triggers: [], ...signal } } });
+
+  test('allows allowed_values only with question_type enum', () => {
+    expect(validate(doc({ question_type: 'enum', allowed_values: ['a'] }))).toBe(true);
+    expect(validate(doc({ question_type: 'boolean', allowed_values: ['a'] }))).toBe(false);
+    expect(validate(doc({ allowed_values: ['a'] }))).toBe(false);
   });
 });
 
