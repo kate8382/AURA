@@ -18,6 +18,7 @@ high-level commands and links to this file.
 - [8. Downstream contracts](#8-downstream-contracts)
 - [8a. Cross-check answer parser](#8a-cross-check-answer-parser)
 - [8b. Incident-to-case matcher](#8b-incident-to-case-matcher)
+- [8c. Offline review queue](#8c-offline-review-queue)
 - [9. Files and outputs](#9-files-and-outputs)
 - [10. Automation suggestions](#10-automation-suggestions)
 - [11. Error handling and exit codes](#11-error-handling-and-exit-codes)
@@ -596,6 +597,27 @@ Module: `scripts/core/incident-matcher.ts` (`matchIncidentToCases`). Task #239, 
 - Determinism: sorted by `score` (desc), then `caseId`, then `relativePath`, using codepoint comparison. Scores are rounded to 6 digits.
 - Read-only: no files under `real_cases/`, `synthetic_cases/`, or `config/` are written or modified. Input objects are not mutated. `loadTriggerConfig` only reads the file.
 - No embeddings or vector stores are used.
+
+[↑ Back to contents](#contents)
+
+## 8c. Offline review queue
+
+Module: `scripts/core/offline-review-queue.ts`. Task #286, epic #224, depends on 3.2 (#240).
+
+- Purpose: keeps grey-zone incidents and candidate signals (unknown or new signals not in `config/signal-mapping.json` or the AURA dictionary) for human review. Nothing in the queue changes scoring, signals, or case data.
+- Format: append-only JSONL, one record per line. The last line for a key is authoritative (`readOfflineQueue`).
+- Default path: `review-queue/offline-queue.jsonl` (`DEFAULT_QUEUE_PATH`). Any path can be passed as a parameter. The working file is never committed (`review-queue/` is in `.gitignore`).
+- Path guard: `resolveQueuePath` rejects any path inside `config/`, `real_cases/`, `synthetic_cases/`, `benign_cases/`, or `direct_cases/`, including paths that reach them through `..` or a symlink. The path is resolved with `realpath` before the check (for a missing tail, the nearest existing ancestor is resolved). A dangling symlink is rejected.
+- Record fields:
+  - `candidate_signal_id`: normalized key (NFC, trimmed, lowercased). An empty key is rejected.
+  - `source_case_id` and/or `run_id`: at least one is required.
+  - `evidence_snippet`: optional, whitespace-collapsed and cut to 200 code points (surrogate pairs are never split). No other user data is written.
+  - `count`: number of times the key was seen.
+  - `status`: `pending_review`, `approved`, or `rejected`. The runtime writes only `pending_review`.
+- Deduplication: `appendCandidateSignal` reads the latest record for the key and appends a new line with `count + 1`. It keeps the earlier `source_case_id`, `run_id`, and snippet when the new input does not set them. Writes are serialized by an exclusive lock file (`<queue>.lock`, removed after each write). The lock file holds `{ pid, createdAt }`. A lock is stale when its owner pid is no longer alive (same host), or when it is older than 10 s. A stale lock is moved aside under a unique name and re-checked before it is deleted, so two processes cannot both remove a live lock. Concurrent calls in one or several processes therefore keep `count` consistent.
+- Reading: `readOfflineQueue` returns a `Map` of the latest record per key. A missing file is an empty queue. Corrupt or malformed lines are skipped, so one bad line never blocks reads or appends. Each skipped line is reported with `logWarn` (file and 1-based line number). The `count` for that key may then be incomplete or reset. A partial last line is separated from the next record by a newline.
+- Promotion: a candidate becomes a canonical signal only through a manual PR that passes `npm run validate` and `npm run validate:triggers`. The runtime and the agent never write to the dictionary or case files.
+- Out of scope: automatic addition of signals, a UI or CLI for triage, changes to scoring in 3.x, and translation of non-English prompts.
 
 [↑ Back to contents](#contents)
 
