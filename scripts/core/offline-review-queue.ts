@@ -1,6 +1,8 @@
 import fs from 'fs/promises';
 import fsSync from 'fs';
 import path from 'path';
+import { randomBytes } from 'crypto';
+import { logWarn } from './logger';
 import { REPO_ROOT, CONFIG_DIR, REAL_CASES_DIR, SYNTHETIC_CASES_DIR } from '../lib/paths';
 
 export const DEFAULT_QUEUE_PATH = path.join(REPO_ROOT, 'review-queue', 'offline-queue.jsonl');
@@ -127,17 +129,25 @@ async function loadQueue(file: string): Promise<LoadedQueue> {
     throw err;
   }
   const latest = new Map<string, OfflineQueueRecord>();
-  for (const line of text.split('\n')) {
+  const lines = text.split('\n');
+  lines.forEach((line, index) => {
     const trimmed = line.trim();
-    if (trimmed === '') continue;
+    if (trimmed === '') return;
     let parsed: unknown;
     try {
       parsed = JSON.parse(trimmed);
     } catch {
-      continue;
+      parsed = undefined;
     }
-    if (isRecord(parsed)) latest.set(parsed.candidate_signal_id, parsed);
-  }
+    if (isRecord(parsed)) {
+      latest.set(parsed.candidate_signal_id, parsed);
+      return;
+    }
+    logWarn('offline review queue: skipped a malformed line; count for its key may be incomplete', {
+      file,
+      line: index + 1,
+    });
+  });
   // A partial last line (for example after a crash) must not be glued to the next record.
   return { latest, needsNewline: text.length > 0 && !text.endsWith('\n') };
 }
@@ -151,6 +161,70 @@ const LOCK_TIMEOUT_MS = 5000;
 const LOCK_STALE_MS = 10000;
 const LOCK_RETRY_MS = 20;
 
+interface LockOwner {
+  pid: number;
+  createdAt: number;
+}
+
+function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/**
+ * A lock is stale when its owner process is gone, or when it is older than LOCK_STALE_MS.
+ * Owner metadata (pid and creation time) is read from the lock file; the file mtime is the fallback.
+ * Returns false if the lock disappeared meanwhile, so the caller simply retries.
+ */
+async function isStaleLock(lockPath: string): Promise<boolean> {
+  let text: string;
+  let mtimeMs: number;
+  try {
+    text = await fs.readFile(lockPath, 'utf8');
+    mtimeMs = (await fs.stat(lockPath)).mtimeMs;
+  } catch {
+    return false;
+  }
+  let owner: LockOwner | undefined;
+  try {
+    const parsed = JSON.parse(text) as Partial<LockOwner>;
+    if (typeof parsed.pid === 'number' && typeof parsed.createdAt === 'number') {
+      owner = { pid: parsed.pid, createdAt: parsed.createdAt };
+    }
+  } catch {
+    owner = undefined;
+  }
+  if (owner && !isProcessAlive(owner.pid)) return true;
+  return Date.now() - (owner?.createdAt ?? mtimeMs) > LOCK_STALE_MS;
+}
+
+/**
+ * Removes a stale lock without racing another remover: the lock is first renamed to a unique name,
+ * re-checked there, and restored with `link` if it turns out to be a live lock.
+ */
+async function removeStaleLock(lockPath: string): Promise<void> {
+  const claimed = `${lockPath}.stale-${process.pid}-${randomBytes(4).toString('hex')}`;
+  try {
+    await fs.rename(lockPath, claimed);
+  } catch {
+    return;
+  }
+  if (await isStaleLock(claimed)) {
+    await fs.unlink(claimed).catch(() => undefined);
+    return;
+  }
+  try {
+    await fs.link(claimed, lockPath);
+  } catch {
+    // Another process already holds the lock path, so the claimed file is dropped.
+  }
+  await fs.unlink(claimed).catch(() => undefined);
+}
+
 /** Cross-process lock based on an exclusive lock file next to the queue. */
 async function withFileLock<T>(file: string, fn: () => Promise<T>): Promise<T> {
   const lockPath = `${file}.lock`;
@@ -162,24 +236,26 @@ async function withFileLock<T>(file: string, fn: () => Promise<T>): Promise<T> {
       break;
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
-      try {
-        const stat = await fs.stat(lockPath);
-        if (Date.now() - stat.mtimeMs > LOCK_STALE_MS) {
-          await fs.unlink(lockPath);
-          continue;
-        }
-      } catch {
-        continue;
-      }
+      if (await isStaleLock(lockPath)) await removeStaleLock(lockPath);
       if (Date.now() > deadline) throw new Error(`Timed out waiting for offline review queue lock: ${lockPath}`);
       await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_MS));
     }
   }
+  const ownerText = JSON.stringify({ pid: process.pid, createdAt: Date.now() });
+  try {
+    await handle.writeFile(ownerText, 'utf8');
+  } catch (err) {
+    await handle.close().catch(() => undefined);
+    await fs.unlink(lockPath).catch(() => undefined);
+    throw err;
+  }
+  await handle.close();
   try {
     return await fn();
   } finally {
-    await handle.close();
-    await fs.unlink(lockPath).catch(() => undefined);
+    // Remove the lock only if it is still ours (it may have been taken over as stale).
+    const current = await fs.readFile(lockPath, 'utf8').catch(() => undefined);
+    if (current === ownerText) await fs.unlink(lockPath).catch(() => undefined);
   }
 }
 

@@ -10,6 +10,9 @@ import {
   DEFAULT_QUEUE_PATH,
 } from '../../core/offline-review-queue';
 import { CONFIG_DIR, REAL_CASES_DIR, SYNTHETIC_CASES_DIR, REPO_ROOT } from '../../lib/paths';
+import { logWarn } from '../../core/logger';
+
+jest.mock('../../core/logger', () => ({ logWarn: jest.fn() }));
 
 function listFiles(dir: string): string[] {
   if (!fs.existsSync(dir)) return [];
@@ -106,6 +109,18 @@ describe('offline review queue', () => {
     expect(fs.existsSync(`${queue}.lock`)).toBe(false);
   });
 
+  test('a lock left by a dead process is removed instead of blocking appends', async () => {
+    fs.writeFileSync(`${queue}.lock`, JSON.stringify({ pid: 2147483646, createdAt: Date.now() }));
+    const record = await appendCandidateSignal({ candidateSignalId: 'after-crash', runId: 'run-x' }, queue);
+    expect(record.count).toBe(1);
+    expect(fs.existsSync(`${queue}.lock`)).toBe(false);
+  });
+
+  test('a corrupt line is logged with its line number and the file name', async () => {
+    fs.writeFileSync(queue, 'not json\n');
+    await readOfflineQueue(queue);
+    expect(logWarn).toHaveBeenCalledWith(expect.stringContaining('skipped a malformed line'), { file: queue, line: 1 });
+  });
 
   test('does not change config, real_cases or synthetic_cases on append', async () => {
     const dirs = [CONFIG_DIR, REAL_CASES_DIR, SYNTHETIC_CASES_DIR];
