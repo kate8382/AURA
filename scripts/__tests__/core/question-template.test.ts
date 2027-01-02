@@ -202,6 +202,8 @@ describe('leading wording with the repository dictionary', () => {
 
   test.each([
     'You mean the TLS version?',
+    'Is the result as expected?',
+    'Is the config correct?',
     'Does the target use TLS or a plain connection?',
     'Surelyx is a neutral placeholder word in this question',
   ])('does not flag neutral wording: %s', (title) => {
