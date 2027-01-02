@@ -9,3 +9,4 @@ real_cases/**/*.bak
 .github/ISSUE/
 .github/PR/
 docs/COMMANDS_RU.md
+review-queue/

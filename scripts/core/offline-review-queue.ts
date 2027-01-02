@@ -1,0 +1,135 @@
+import fs from 'fs/promises';
+import path from 'path';
+import { REPO_ROOT, CONFIG_DIR, REAL_CASES_DIR, SYNTHETIC_CASES_DIR } from '../lib/paths';
+
+export const DEFAULT_QUEUE_PATH = path.join(REPO_ROOT, 'review-queue', 'offline-queue.jsonl');
+
+const FORBIDDEN_DIRS = [
+  CONFIG_DIR,
+  REAL_CASES_DIR,
+  SYNTHETIC_CASES_DIR,
+  path.join(REPO_ROOT, 'benign_cases'),
+  path.join(REPO_ROOT, 'direct_cases'),
+];
+
+const MAX_SNIPPET_LENGTH = 200;
+const QUEUE_STATUSES = ['pending_review', 'approved', 'rejected'] as const;
+
+export type QueueStatus = (typeof QUEUE_STATUSES)[number];
+
+export interface OfflineQueueRecord {
+  candidate_signal_id: string;
+  source_case_id?: string;
+  run_id?: string;
+  evidence_snippet?: string;
+  count: number;
+  status: QueueStatus;
+}
+
+export interface CandidateSignalInput {
+  candidateSignalId: string;
+  sourceCaseId?: string;
+  runId?: string;
+  evidenceSnippet?: string;
+}
+
+function isInside(dir: string, target: string): boolean {
+  const rel = path.relative(dir, target);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+/**
+ * Resolves the queue file path and rejects any location inside datasets or config.
+ * The check is case-insensitive on Windows, where paths are not case-sensitive.
+ */
+export function resolveQueuePath(queuePath: string = DEFAULT_QUEUE_PATH): string {
+  const resolved = path.resolve(REPO_ROOT, queuePath);
+  const comparable = (p: string) => (process.platform === 'win32' ? p.toLowerCase() : p);
+  for (const dir of FORBIDDEN_DIRS) {
+    if (isInside(comparable(dir), comparable(resolved))) {
+      throw new Error(`Offline review queue path must not be inside ${path.relative(REPO_ROOT, dir)}: ${resolved}`);
+    }
+  }
+  return resolved;
+}
+
+/** Trims, NFC-normalizes and lowercases a signal key. Throws on an empty key. */
+export function normalizeCandidateSignalId(raw: string): string {
+  const key = raw.normalize('NFC').trim().toLowerCase();
+  if (key === '') throw new Error('candidate_signal_id must not be empty');
+  return key;
+}
+
+function isRecord(value: unknown): value is OfflineQueueRecord {
+  if (typeof value !== 'object' || value === null) return false;
+  const r = value as Record<string, unknown>;
+  return (
+    typeof r.candidate_signal_id === 'string' &&
+    typeof r.count === 'number' &&
+    Number.isInteger(r.count) &&
+    r.count >= 1 &&
+    (QUEUE_STATUSES as readonly string[]).includes(r.status as string) &&
+    (r.source_case_id === undefined || typeof r.source_case_id === 'string') &&
+    (r.run_id === undefined || typeof r.run_id === 'string') &&
+    (r.evidence_snippet === undefined || typeof r.evidence_snippet === 'string')
+  );
+}
+
+/** Reads the queue; the last line for each key is authoritative. A missing file is an empty queue. */
+export async function readOfflineQueue(queuePath?: string): Promise<Map<string, OfflineQueueRecord>> {
+  const file = resolveQueuePath(queuePath);
+  let text: string;
+  try {
+    text = await fs.readFile(file, 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return new Map();
+    throw err;
+  }
+  const latest = new Map<string, OfflineQueueRecord>();
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!.trim();
+    if (line === '') continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      throw new Error(`Offline review queue line ${i + 1} is not valid JSON`);
+    }
+    if (!isRecord(parsed)) throw new Error(`Offline review queue line ${i + 1} has an invalid record shape`);
+    latest.set(parsed.candidate_signal_id, parsed);
+  }
+  return latest;
+}
+
+/**
+ * Appends one record for a candidate signal. A repeated key gets a new line with `count` + 1.
+ * The runtime only writes `pending_review`; other statuses are set by reviewers in a manual PR.
+ */
+export async function appendCandidateSignal(
+  input: CandidateSignalInput,
+  queuePath?: string,
+): Promise<OfflineQueueRecord> {
+  const file = resolveQueuePath(queuePath);
+  if (!input.sourceCaseId && !input.runId) {
+    throw new Error('candidate signal requires source_case_id or run_id');
+  }
+  const key = normalizeCandidateSignalId(input.candidateSignalId);
+  const previous = (await readOfflineQueue(file)).get(key);
+  const snippet = input.evidenceSnippet ?? previous?.evidence_snippet;
+
+  const record: OfflineQueueRecord = {
+    candidate_signal_id: key,
+    count: (previous?.count ?? 0) + 1,
+    status: 'pending_review',
+  };
+  const sourceCaseId = input.sourceCaseId ?? previous?.source_case_id;
+  const runId = input.runId ?? previous?.run_id;
+  if (sourceCaseId) record.source_case_id = sourceCaseId;
+  if (runId) record.run_id = runId;
+  if (snippet) record.evidence_snippet = snippet.replace(/\s+/g, ' ').trim().slice(0, MAX_SNIPPET_LENGTH);
+
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.appendFile(file, `${JSON.stringify(record)}\n`, 'utf8');
+  return record;
+}

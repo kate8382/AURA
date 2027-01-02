@@ -182,11 +182,15 @@ describe('matchIncidentToCases', () => {
   });
 
   test('mutating returned signalIds does not change the cached case data', async () => {
-    writeCase(realDir, 'a.json', 'CASE-A', ['wire transfer urgency']);
+    fs.mkdirSync(realDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(realDir, 'a.json'),
+      JSON.stringify({ case_id: 'CASE-A', signal_ids: ['a:one'], scenarios: [{ text: 'wire transfer urgency', triggers: [] }] }),
+    );
     const first = await matchIncidentToCases('wire transfer urgency', { roots: roots(), triggerWeights: {} });
     first[0]!.signalIds.push('injected:signal');
     const second = await matchIncidentToCases('wire transfer urgency', { roots: roots(), triggerWeights: {} });
-    expect(second[0]?.signalIds).toEqual([]);
+    expect(second[0]?.signalIds).toEqual(['a:one']);
   });
 });
 
