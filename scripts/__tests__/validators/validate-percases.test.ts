@@ -463,6 +463,10 @@ describe('question trigger_refs', () => {
     expect(errs.join('\n')).toMatch(/unknown trigger "no such trigger"/);
   });
 
+  test('schema rejects an empty trigger_refs array', () => {
+    expect(trigRefErrors({ trigger_refs: [] }).length).toBeGreaterThan(0);
+  });
+
   test('absent trigger_refs is valid for legacy questions', () => {
     expect(new ValidatePerCases().validateTriggerRefs(caseWith({}), 'SC-A-001.json', vocabulary)).toEqual([]);
   });

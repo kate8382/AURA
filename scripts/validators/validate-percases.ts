@@ -160,9 +160,14 @@ export class ValidatePerCases {
   // Trigger vocabulary = every trigger label listed under signals.*.triggers in config/signal-mapping.json.
   async loadTriggerVocabulary(): Promise<ReadonlySet<string>> {
     if (!this.triggerVocabulary) {
-      const raw = JSON.parse(await fs.readFile(path.join(CONFIG_DIR, 'signal-mapping.json'), 'utf8')) as {
-        signals?: Record<string, { triggers?: unknown }>;
-      };
+      const mappingPath = path.join(CONFIG_DIR, 'signal-mapping.json');
+      let raw: { signals?: Record<string, { triggers?: unknown }> };
+      try {
+        raw = JSON.parse(await fs.readFile(mappingPath, 'utf8')) as typeof raw;
+      } catch (e) {
+        const reason = e instanceof Error ? e.message : String(e);
+        throw new Error(`cannot load trigger vocabulary from ${mappingPath}: ${reason}`);
+      }
       const vocab = new Set<string>();
       for (const signal of Object.values(raw.signals ?? {})) {
         for (const t of Array.isArray(signal.triggers) ? signal.triggers : []) {

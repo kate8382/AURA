@@ -634,7 +634,7 @@ Module: `scripts/core/select-stored-question.ts` (`selectStoredQuestions`). Task
 - Output:
   - `selectedQuestions`: the stored question objects, returned as the same references and unchanged. A question is listed once per `(caseId, id)`, even if it covers several gaps.
   - `generationRequests`: `{ caseId, signalId }` for each signal with no covering question. This includes cases without any `trigger_refs` and signals with no triggers in the mapping. Duplicates are removed.
-- `trigger_refs` (optional, in `schemas/per-case-schema.json`): an array of unique, non-empty strings. Each value must be a trigger in `config/signal-mapping.json`. `validate-percases` checks this and accepts a question without the field.
+- `trigger_refs` (optional, in `schemas/per-case-schema.json`): a non-empty array (`minItems: 1`) of unique, non-empty strings. Each value must be a trigger in `config/signal-mapping.json`. `validate-percases` checks this and accepts a question without the field.
 - Known limitation: no existing case declares `trigger_refs` yet. Until it is backfilled (a separate step, see `.github/ISSUE/v0.5.0/`), every missing signal goes to `generationRequests`.
 - Out of scope: backfilling `trigger_refs` in existing cases, and the generator itself (3.5).
 
