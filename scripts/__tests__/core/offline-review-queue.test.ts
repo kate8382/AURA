@@ -63,21 +63,49 @@ describe('offline review queue', () => {
     expect(fs.readFileSync(queue, 'utf8').trim().split('\n')).toHaveLength(2);
   });
 
-  test('truncates the evidence snippet and rejects an empty key or a missing source', async () => {
+  test('truncates the evidence snippet by code points and rejects an empty key or a missing source', async () => {
     const record = await appendCandidateSignal({ candidateSignalId: 'k', runId: 'r', evidenceSnippet: 'x'.repeat(500) }, queue);
     expect(record.evidence_snippet).toHaveLength(200);
+    const emoji = await appendCandidateSignal({ candidateSignalId: 'emoji', runId: 'r', evidenceSnippet: '😀'.repeat(250) }, queue);
+    expect(Array.from(emoji.evidence_snippet!)).toHaveLength(200);
+    expect(emoji.evidence_snippet).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
     await expect(appendCandidateSignal({ candidateSignalId: '   ', runId: 'r' }, queue)).rejects.toThrow('must not be empty');
     expect(normalizeCandidateSignalId('\u0041\u030A')).toBe('\u00e5');
     await expect(appendCandidateSignal({ candidateSignalId: 'k' }, queue)).rejects.toThrow('source_case_id or run_id');
   });
 
-  test('rejects queue paths inside config and dataset directories, including traversal', () => {
+  test('rejects raw (unnormalized) traversal into forbidden directories', () => {
     expect(() => resolveQueuePath(path.join(CONFIG_DIR, 'queue.jsonl'))).toThrow('must not be inside config');
-    expect(() => resolveQueuePath(path.join(REAL_CASES_DIR, 'queue.jsonl'))).toThrow('must not be inside real_cases');
-    expect(() => resolveQueuePath(path.join(SYNTHETIC_CASES_DIR, 'sub', '..', 'queue.jsonl'))).toThrow('must not be inside synthetic_cases');
-    expect(() => resolveQueuePath(path.join(REPO_ROOT, 'benign_cases', 'q.jsonl'))).toThrow('must not be inside benign_cases');
+    expect(() => resolveQueuePath('review-queue/../real_cases/q.jsonl')).toThrow('must not be inside real_cases');
+    expect(() => resolveQueuePath('review-queue/../../' + path.basename(REPO_ROOT) + '/synthetic_cases/q.jsonl')).toThrow(
+      'must not be inside synthetic_cases',
+    );
+    expect(() => resolveQueuePath('benign_cases/../benign_cases/q.jsonl')).toThrow('must not be inside benign_cases');
     expect(resolveQueuePath()).toBe(DEFAULT_QUEUE_PATH);
   });
+
+  test('rejects a symlink inside a writable directory that points into a forbidden directory', () => {
+    const link = path.join(tmp, 'link');
+    fs.symlinkSync(CONFIG_DIR, link, 'junction');
+    expect(() => resolveQueuePath(path.join(link, 'queue.jsonl'))).toThrow('must not be inside config');
+  });
+
+  test('a corrupt line does not block appends and the last valid record wins', async () => {
+    fs.writeFileSync(queue, '{"candidate_signal_id": "a", broken\n');
+    await appendCandidateSignal({ candidateSignalId: 'a', runId: 'run-1' }, queue);
+    const latest = await readOfflineQueue(queue);
+    expect(latest.get('a')).toMatchObject({ count: 1, run_id: 'run-1' });
+    expect(fs.readFileSync(queue, 'utf8').trim().split('\n')).toHaveLength(2);
+  });
+
+  test('concurrent appends for the same key keep count and lines consistent', async () => {
+    await Promise.all(Array.from({ length: 8 }, (_, i) => appendCandidateSignal({ candidateSignalId: 'race', runId: `run-${i}` }, queue)));
+    const latest = await readOfflineQueue(queue);
+    expect(latest.get('race')?.count).toBe(8);
+    expect(fs.readFileSync(queue, 'utf8').trim().split('\n')).toHaveLength(8);
+    expect(fs.existsSync(`${queue}.lock`)).toBe(false);
+  });
+
 
   test('does not change config, real_cases or synthetic_cases on append', async () => {
     const dirs = [CONFIG_DIR, REAL_CASES_DIR, SYNTHETIC_CASES_DIR];

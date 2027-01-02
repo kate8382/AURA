@@ -607,15 +607,15 @@ Module: `scripts/core/offline-review-queue.ts`. Task #286, epic #224, depends on
 - Purpose: keeps grey-zone incidents and candidate signals (unknown or new signals not in `config/signal-mapping.json` or the AURA dictionary) for human review. Nothing in the queue changes scoring, signals, or case data.
 - Format: append-only JSONL, one record per line. The last line for a key is authoritative (`readOfflineQueue`).
 - Default path: `review-queue/offline-queue.jsonl` (`DEFAULT_QUEUE_PATH`). Any path can be passed as a parameter. The working file is never committed (`review-queue/` is in `.gitignore`).
-- Path guard: `resolveQueuePath` rejects any path inside `config/`, `real_cases/`, `synthetic_cases/`, `benign_cases/`, or `direct_cases/`, including paths that reach them through `..`.
+- Path guard: `resolveQueuePath` rejects any path inside `config/`, `real_cases/`, `synthetic_cases/`, `benign_cases/`, or `direct_cases/`, including paths that reach them through `..` or a symlink. The path is resolved with `realpath` before the check (for a missing tail, the nearest existing ancestor is resolved). A dangling symlink is rejected.
 - Record fields:
   - `candidate_signal_id`: normalized key (NFC, trimmed, lowercased). An empty key is rejected.
   - `source_case_id` and/or `run_id`: at least one is required.
-  - `evidence_snippet`: optional, whitespace-collapsed and cut to 200 characters. No other user data is written.
+  - `evidence_snippet`: optional, whitespace-collapsed and cut to 200 code points (surrogate pairs are never split). No other user data is written.
   - `count`: number of times the key was seen.
   - `status`: `pending_review`, `approved`, or `rejected`. The runtime writes only `pending_review`.
-- Deduplication: `appendCandidateSignal` reads the latest record for the key and appends a new line with `count + 1`. It keeps the earlier `source_case_id`, `run_id`, and snippet when the new input does not set them.
-- Reading: `readOfflineQueue` returns a `Map` of the latest record per key. A missing file is an empty queue. A malformed line fails with its line number.
+- Deduplication: `appendCandidateSignal` reads the latest record for the key and appends a new line with `count + 1`. It keeps the earlier `source_case_id`, `run_id`, and snippet when the new input does not set them. Writes are serialized by an exclusive lock file (`<queue>.lock`, removed after each write; a lock older than 10 s is treated as stale). Concurrent calls in one or several processes therefore keep `count` consistent.
+- Reading: `readOfflineQueue` returns a `Map` of the latest record per key. A missing file is an empty queue. Corrupt or malformed lines are skipped, so one bad line never blocks reads or appends. A partial last line is separated from the next record by a newline.
 - Promotion: a candidate becomes a canonical signal only through a manual PR that passes `npm run validate` and `npm run validate:triggers`. The runtime and the agent never write to the dictionary or case files.
 - Out of scope: automatic addition of signals, a UI or CLI for triage, changes to scoring in 3.x, and translation of non-English prompts.
 

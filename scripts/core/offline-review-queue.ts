@@ -1,4 +1,5 @@
 import fs from 'fs/promises';
+import fsSync from 'fs';
 import path from 'path';
 import { REPO_ROOT, CONFIG_DIR, REAL_CASES_DIR, SYNTHETIC_CASES_DIR } from '../lib/paths';
 
@@ -35,18 +36,51 @@ export interface CandidateSignalInput {
 
 function isInside(dir: string, target: string): boolean {
   const rel = path.relative(dir, target);
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  if (rel === '') return true;
+  const escapes = rel === '..' || rel.startsWith(`..${path.sep}`);
+  return !escapes && !path.isAbsolute(rel);
+}
+
+/**
+ * Returns the real path of the longest existing prefix of `p`, with the missing tail appended.
+ * Rejects dangling symlinks, because writing through them would create files at their target.
+ */
+function realpathOrAncestor(p: string): string {
+  let current = p;
+  const tail: string[] = [];
+  for (;;) {
+    try {
+      return path.join(fsSync.realpathSync(current), ...tail.reverse());
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      if (isDanglingSymlink(current)) throw new Error(`Offline review queue path is a dangling symlink: ${p}`);
+      const parent = path.dirname(current);
+      if (parent === current) return p;
+      tail.push(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
+function isDanglingSymlink(p: string): boolean {
+  try {
+    return fsSync.lstatSync(p).isSymbolicLink();
+  } catch {
+    return false;
+  }
 }
 
 /**
  * Resolves the queue file path and rejects any location inside datasets or config.
+ * Symlinks are resolved before the check, so a link inside review-queue/ cannot point into a forbidden directory.
  * The check is case-insensitive on Windows, where paths are not case-sensitive.
  */
 export function resolveQueuePath(queuePath: string = DEFAULT_QUEUE_PATH): string {
   const resolved = path.resolve(REPO_ROOT, queuePath);
   const comparable = (p: string) => (process.platform === 'win32' ? p.toLowerCase() : p);
+  const real = comparable(realpathOrAncestor(resolved));
   for (const dir of FORBIDDEN_DIRS) {
-    if (isInside(comparable(dir), comparable(resolved))) {
+    if (isInside(comparable(realpathOrAncestor(dir)), real)) {
       throw new Error(`Offline review queue path must not be inside ${path.relative(REPO_ROOT, dir)}: ${resolved}`);
     }
   }
@@ -75,31 +109,83 @@ function isRecord(value: unknown): value is OfflineQueueRecord {
   );
 }
 
-/** Reads the queue; the last line for each key is authoritative. A missing file is an empty queue. */
-export async function readOfflineQueue(queuePath?: string): Promise<Map<string, OfflineQueueRecord>> {
-  const file = resolveQueuePath(queuePath);
+interface LoadedQueue {
+  latest: Map<string, OfflineQueueRecord>;
+  needsNewline: boolean;
+}
+
+/**
+ * Loads the queue; the last valid record for each key is authoritative.
+ * Corrupt or malformed lines are skipped, so one bad line never blocks the queue.
+ */
+async function loadQueue(file: string): Promise<LoadedQueue> {
   let text: string;
   try {
     text = await fs.readFile(file, 'utf8');
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return new Map();
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { latest: new Map(), needsNewline: false };
     throw err;
   }
   const latest = new Map<string, OfflineQueueRecord>();
-  const lines = text.split('\n');
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!.trim();
-    if (line === '') continue;
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim();
+    if (trimmed === '') continue;
     let parsed: unknown;
     try {
-      parsed = JSON.parse(line);
+      parsed = JSON.parse(trimmed);
     } catch {
-      throw new Error(`Offline review queue line ${i + 1} is not valid JSON`);
+      continue;
     }
-    if (!isRecord(parsed)) throw new Error(`Offline review queue line ${i + 1} has an invalid record shape`);
-    latest.set(parsed.candidate_signal_id, parsed);
+    if (isRecord(parsed)) latest.set(parsed.candidate_signal_id, parsed);
   }
-  return latest;
+  // A partial last line (for example after a crash) must not be glued to the next record.
+  return { latest, needsNewline: text.length > 0 && !text.endsWith('\n') };
+}
+
+/** Reads the queue; the last valid record for each key is authoritative. A missing file is an empty queue. */
+export async function readOfflineQueue(queuePath?: string): Promise<Map<string, OfflineQueueRecord>> {
+  return (await loadQueue(resolveQueuePath(queuePath))).latest;
+}
+
+const LOCK_TIMEOUT_MS = 5000;
+const LOCK_STALE_MS = 10000;
+const LOCK_RETRY_MS = 20;
+
+/** Cross-process lock based on an exclusive lock file next to the queue. */
+async function withFileLock<T>(file: string, fn: () => Promise<T>): Promise<T> {
+  const lockPath = `${file}.lock`;
+  const deadline = Date.now() + LOCK_TIMEOUT_MS;
+  let handle: fs.FileHandle;
+  for (;;) {
+    try {
+      handle = await fs.open(lockPath, 'wx');
+      break;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+      try {
+        const stat = await fs.stat(lockPath);
+        if (Date.now() - stat.mtimeMs > LOCK_STALE_MS) {
+          await fs.unlink(lockPath);
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      if (Date.now() > deadline) throw new Error(`Timed out waiting for offline review queue lock: ${lockPath}`);
+      await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_MS));
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    await handle.close();
+    await fs.unlink(lockPath).catch(() => undefined);
+  }
+}
+
+/** Truncates by code points so that a surrogate pair is never split. */
+function truncateCodePoints(text: string, maxLength: number): string {
+  return Array.from(text).slice(0, maxLength).join('');
 }
 
 /**
@@ -115,21 +201,27 @@ export async function appendCandidateSignal(
     throw new Error('candidate signal requires source_case_id or run_id');
   }
   const key = normalizeCandidateSignalId(input.candidateSignalId);
-  const previous = (await readOfflineQueue(file)).get(key);
-  const snippet = input.evidenceSnippet ?? previous?.evidence_snippet;
-
-  const record: OfflineQueueRecord = {
-    candidate_signal_id: key,
-    count: (previous?.count ?? 0) + 1,
-    status: 'pending_review',
-  };
-  const sourceCaseId = input.sourceCaseId ?? previous?.source_case_id;
-  const runId = input.runId ?? previous?.run_id;
-  if (sourceCaseId) record.source_case_id = sourceCaseId;
-  if (runId) record.run_id = runId;
-  if (snippet) record.evidence_snippet = snippet.replace(/\s+/g, ' ').trim().slice(0, MAX_SNIPPET_LENGTH);
-
   await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.appendFile(file, `${JSON.stringify(record)}\n`, 'utf8');
-  return record;
+
+  return withFileLock(file, async () => {
+    const { latest, needsNewline } = await loadQueue(file);
+    const previous = latest.get(key);
+    const snippet = input.evidenceSnippet ?? previous?.evidence_snippet;
+
+    const record: OfflineQueueRecord = {
+      candidate_signal_id: key,
+      count: (previous?.count ?? 0) + 1,
+      status: 'pending_review',
+    };
+    const sourceCaseId = input.sourceCaseId ?? previous?.source_case_id;
+    const runId = input.runId ?? previous?.run_id;
+    if (sourceCaseId) record.source_case_id = sourceCaseId;
+    if (runId) record.run_id = runId;
+    if (snippet) {
+      record.evidence_snippet = truncateCodePoints(snippet.replace(/\s+/g, ' ').trim(), MAX_SNIPPET_LENGTH);
+    }
+
+    await fs.appendFile(file, `${needsNewline ? '\n' : ''}${JSON.stringify(record)}\n`, 'utf8');
+    return record;
+  });
 }
