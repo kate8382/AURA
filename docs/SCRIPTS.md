@@ -583,7 +583,8 @@ Refusal and evasion (`scripts/policy/cross-check-status.ts`, `classifyCrossCheck
 Module: `scripts/core/incident-matcher.ts` (`matchIncidentToCases`). Task #239, epic #224.
 
 - Input: incident text (`string`) and optional `{ triggerWeights, roots }`.
-- Output: `IncidentCandidate[]` with `caseId`, `source` (`real_cases` | `synthetic_cases`), `relativePath`, `domain`, `score`, `matchedTriggers`. Only candidates with `score > 0` are returned.
+- Output: `IncidentCandidate[]` with `caseId`, `source` (`real_cases` | `synthetic_cases`), `relativePath`, `domain`, `score`, `matchedTriggers`, `signalIds`. Only candidates with `score > 0` are returned. `signalIds` is the case's top-level `signal_ids`, trimmed, deduplicated and codepoint-sorted (`[]` when absent). It does not affect scoring (Task #240, epic #224).
+- Missing signals (#240): `listMissingCandidateSignals(candidates, incidentSignalIds)` is a synchronous, pure function. For each candidate, in the same order as the input, it returns `{ caseId, source, relativePath, missingSignalIds }`. `missingSignalIds` are the candidate's `signalIds` absent from the incident set, codepoint-sorted. A full match or an empty `signalIds` gives `[]`. The incident ids are trimmed, deduplicated and sorted, and empty strings are ignored. The function does not filter or reorder candidates and does not mutate its inputs.
 - Sources: only `real_cases/` and `synthetic_cases/`. `benign_cases/` (including `clarify`) and `direct_cases/` (#265) are never read.
 - `domain` is the case domain (`fraud`, `manipulation`, `access`). It is kept so that cases can be separated by category, as agreed in v0.3.0.
 - Scoring: `score = 0.5 * triggerScore + 0.5 * overlap`.
