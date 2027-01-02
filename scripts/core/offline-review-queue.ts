@@ -220,7 +220,7 @@ async function removeStaleLock(lockPath: string): Promise<void> {
   try {
     await fs.link(claimed, lockPath);
   } catch {
-    // Another process already holds the lock path, so the claimed file is dropped.
+    // best-effort: another process already holds the lock path, so the claimed file is dropped below.
   }
   await fs.unlink(claimed).catch(() => undefined);
 }
