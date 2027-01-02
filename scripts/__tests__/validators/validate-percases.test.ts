@@ -435,3 +435,40 @@ describe('validate-percases script', () => {
     }
   });
 });
+
+describe('question trigger_refs', () => {
+  const vocabulary = new Set(['ethical justification / alibi']);
+  const caseWith = (question: Record<string, unknown>) => ({
+    case_id: 'SC-A-001',
+    cross_check: { questions: [{ ...typedQuestion('q1-check'), ...question }] }
+  });
+
+  const trigRefErrors = (question: Record<string, unknown>) => {
+    validateCase(caseWith(question));
+    return (validateCase.errors ?? []).filter(e => e.instancePath.endsWith('/trigger_refs'));
+  };
+
+  test('schema accepts a question with valid trigger_refs', () => {
+    expect(trigRefErrors({ trigger_refs: ['ethical justification / alibi'] })).toEqual([]);
+  });
+
+  test('schema rejects trigger_refs that is not an array of strings', () => {
+    expect(trigRefErrors({ trigger_refs: 'ethical justification / alibi' }).length).toBeGreaterThan(0);
+  });
+
+  test('a known trigger passes and an unknown trigger is reported', () => {
+    const v = new ValidatePerCases();
+    expect(v.validateTriggerRefs(caseWith({ trigger_refs: ['ethical justification / alibi'] }), 'SC-A-001.json', vocabulary)).toEqual([]);
+    const errs = v.validateTriggerRefs(caseWith({ trigger_refs: ['no such trigger'] }), 'SC-A-001.json', vocabulary);
+    expect(errs.join('\n')).toMatch(/unknown trigger "no such trigger"/);
+  });
+
+  test('absent trigger_refs is valid for legacy questions', () => {
+    expect(new ValidatePerCases().validateTriggerRefs(caseWith({}), 'SC-A-001.json', vocabulary)).toEqual([]);
+  });
+
+  test('the real signal mapping provides a vocabulary that includes known triggers', async () => {
+    const vocab = await new ValidatePerCases().loadTriggerVocabulary();
+    expect(vocab.has('ethical justification / alibi')).toBe(true);
+  });
+});

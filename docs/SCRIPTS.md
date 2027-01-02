@@ -19,6 +19,7 @@ high-level commands and links to this file.
 - [8a. Cross-check answer parser](#8a-cross-check-answer-parser)
 - [8b. Incident-to-case matcher](#8b-incident-to-case-matcher)
 - [8c. Offline review queue](#8c-offline-review-queue)
+- [8d. Stored cross-check question selection](#8d-stored-cross-check-question-selection)
 - [9. Files and outputs](#9-files-and-outputs)
 - [10. Automation suggestions](#10-automation-suggestions)
 - [11. Error handling and exit codes](#11-error-handling-and-exit-codes)
@@ -620,6 +621,22 @@ Module: `scripts/core/offline-review-queue.ts`. Task #286, epic #224, depends on
 - Out of scope: automatic addition of signals, a UI or CLI for triage, changes to scoring in 3.x, and translation of non-English prompts.
 
 [↑ Back to contents](#contents)
+
+## 8d. Stored cross-check question selection
+
+Module: `scripts/core/select-stored-question.ts` (`selectStoredQuestions`). Task #241, epic #224, depends on 3.2 (#240), prerequisite for 3.5.
+
+- Purpose: before a new question is generated for a missing signal, reuse a stored, reviewed `cross_check.questions[]` entry of the same case that covers it. The function is pure and synchronous: no LLM, no disk writes, no input mutation.
+- Input: `gaps` (output of `listMissingCandidateSignals`, 3.2, in its order), `storedQuestions` (`{ caseId, question }[]`), and `signalMapping` (`config/signal-mapping.json`, read-only).
+- Coverage rule: a stored question covers a missing signal when its `trigger_refs` intersects `signalMapping.signals[signalId].triggers`. Coverage is always checked through triggers, so signals are never stored on questions directly.
+- Order: gaps are processed in input order, and each gap's `missingSignalIds` in codepoint order.
+- Tie-break: when several stored questions of the case cover one signal, the smallest `question.id` by codepoint is chosen.
+- Output:
+  - `selectedQuestions`: the stored question objects, returned as the same references and unchanged. A question is listed once per `(caseId, id)`, even if it covers several gaps.
+  - `generationRequests`: `{ caseId, signalId }` for each signal with no covering question. This includes cases without any `trigger_refs` and signals with no triggers in the mapping. Duplicates are removed.
+- `trigger_refs` (optional, in `schemas/per-case-schema.json`): an array of unique, non-empty strings. Each value must be a trigger in `config/signal-mapping.json`. `validate-percases` checks this and accepts a question without the field.
+- Known limitation: no existing case declares `trigger_refs` yet. Until it is backfilled (a separate step, see `.github/ISSUE/v0.5.0/`), every missing signal goes to `generationRequests`.
+- Out of scope: backfilling `trigger_refs` in existing cases, and the generator itself (3.5).
 
 ## 9. Files and outputs
 
