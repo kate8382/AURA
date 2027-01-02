@@ -44,9 +44,31 @@
               "items": {
                 "type": "string"
               }
+            },
+            "question_type": {
+              "type": "string",
+              "enum": ["boolean", "enum", "number", "string", "datetime"]
+            },
+            "allowed_values": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "uniqueItems": true
             }
           },
-          "additionalProperties": true
+          "additionalProperties": true,
+          "if": {
+            "not": {
+              "properties": { "question_type": { "const": "enum" } },
+              "required": ["question_type"]
+            }
+          },
+          "then": {
+            "not": { "required": ["allowed_values"] }
+          }
         }
       },
       "additionalProperties": false

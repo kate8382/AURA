@@ -1,0 +1,35 @@
+{
+  "leading_prefixes": [
+    "isn't it",
+    "is it not",
+    "aren't you",
+    "aren't they",
+    "don't you",
+    "doesn't it",
+    "didn't you",
+    "haven't you",
+    "won't you",
+    "wouldn't you",
+    "can't you",
+    "couldn't you",
+    "you agree",
+    "you would agree",
+    "you know that",
+    "surely",
+    "presumably",
+    "wouldn't it be fair to say"
+  ],
+  "answer_hints": [
+    "obviously",
+    "of course",
+    "clearly",
+    "evidently",
+    "undoubtedly",
+    "everyone knows",
+    "as we all know",
+    "no doubt",
+    "isn't that right",
+    "you'd agree",
+    "right?"
+  ]
+}

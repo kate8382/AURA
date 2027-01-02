@@ -118,7 +118,7 @@ Clarify cases use the `--clarify` flag. Their template has `suggested_action: "c
 | `scenarios` | One object per text variant (see step 4). |
 | `negative_labels` | `{ "status": "unknown" }` unless the case is confirmed negative or benign. |
 | `suggested_action` | Usually `cross_check`. |
-| `legal_risk`, `behavioral_patterns`, `cross_check`, `deception_threshold` | Analysis text. Keep the template structure. Each `cross_check.questions[]` item requires `id` (`q<N>-<kebab-slug>`), `title` and `type` (`boolean`, `enum`, `number`, `string`, `datetime`). |
+| `legal_risk`, `behavioral_patterns`, `cross_check`, `deception_threshold` | Analysis text. Keep the template structure. Each `cross_check.questions[]` item requires `id` (`q<N>-<kebab-slug>`, optionally with a `-<hash8>` suffix for generated questions, see [SCRIPTS.md](./SCRIPTS.md)), `title` and `type` (`boolean`, `enum`, `number`, `string`, `datetime`). |
 
 Keep the key order from the template: `case_id, domain, category, provenance, signal_ids, scenarios,
 negative_labels, suggested_action, legal_risk, behavioral_patterns, cross_check,

@@ -418,4 +418,15 @@ describe('validate-triggers', () => {
       expect(textFail).toContain('critical error message');
     });
   });
+
+  describe('question metadata (question_type / allowed_values)', () => {
+    test('reports an enum signal without allowed_values as a syntax error', () => {
+      const report = validateTriggers({
+        signalMapping: { signals: { 'test:enum': { triggers: ['t one'], question_type: 'enum' } } },
+        extractionConfig: {},
+      });
+      const messages = report.errors.filter((e) => e.category === 'syntax').map((e) => e.message);
+      expect(messages.some((m) => m.includes('test:enum') && m.includes('enum_requires_allowed_values'))).toBe(true);
+    });
+  });
 });
