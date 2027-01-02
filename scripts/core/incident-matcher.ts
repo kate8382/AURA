@@ -28,6 +28,16 @@ export interface IncidentCandidate {
   domain: string | null;
   score: number;
   matchedTriggers: string[];
+  /** Top-level `signal_ids` of the case: unique, trimmed, codepoint-sorted. Empty when absent. */
+  signalIds: string[];
+}
+
+export interface MissingCandidateSignals {
+  caseId: string;
+  source: CandidateSource;
+  relativePath: string;
+  /** Case `signal_ids` that the incident does not carry, codepoint-sorted. Empty on a full match. */
+  missingSignalIds: string[];
 }
 
 export interface MatchOptions {
@@ -67,6 +77,20 @@ function numericWeights(raw: Record<string, unknown>): Map<string, number> {
   return out;
 }
 
+// Codepoint comparison keeps the order independent of the host locale.
+const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** Trimmed, non-empty, unique string ids in codepoint order. Non-string entries are ignored. */
+function normalizeSignalIds(values: readonly unknown[]): string[] {
+  const out = new Set<string>();
+  for (const v of values) {
+    if (typeof v !== 'string') continue;
+    const id = v.trim();
+    if (id.length > 0) out.add(id);
+  }
+  return [...out].sort(cmp);
+}
+
 const MIN_TOKEN_LENGTH = 3;
 // Common function words that would inflate overlap for any pair of texts.
 const STOP_WORDS = new Set(['the', 'and', 'for', 'with', 'that', 'this', 'from', 'are', 'was', 'were', 'has', 'have', 'not', 'but', 'you', 'your', 'our', 'все', 'это', 'для', 'что', 'как', 'при', 'или', 'так']);
@@ -102,6 +126,7 @@ interface CandidateInfo {
   caseId: string;
   domain: string | null;
   triggers: string[];
+  signalIds: string[];
   tokens: Set<string>;
 }
 
@@ -139,6 +164,7 @@ async function parseCase(file: string): Promise<CandidateInfo | null> {
     caseId: typeof parsed?.case_id === 'string' ? parsed.case_id : path.basename(file, '.json'),
     domain: typeof parsed?.domain === 'string' ? parsed.domain : null,
     triggers: [...triggers],
+    signalIds: normalizeSignalIds(Array.isArray(parsed?.signal_ids) ? parsed.signal_ids : []),
     tokens: tokenSet(texts.join('\n')),
   };
 }
@@ -197,11 +223,28 @@ export async function matchIncidentToCases(incidentText: string, options: MatchO
         domain: info.domain,
         score,
         matchedTriggers: matched,
+        signalIds: info.signalIds,
       });
     }
   }
 
-  // Codepoint comparison keeps the order independent of the host locale.
-  const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
   return candidates.sort((a, b) => b.score - a.score || cmp(a.caseId, b.caseId) || cmp(a.relativePath, b.relativePath));
+}
+
+/**
+ * For each candidate, lists its `signal_ids` that are absent from `incidentSignalIds`.
+ * Pure and read-only: the output has the same length and order as `candidates`, and neither input is mutated.
+ * A candidate whose signals are all present gets `missingSignalIds: []`.
+ */
+export function listMissingCandidateSignals(
+  candidates: readonly IncidentCandidate[],
+  incidentSignalIds: readonly string[],
+): MissingCandidateSignals[] {
+  const incident = new Set(normalizeSignalIds(incidentSignalIds));
+  return candidates.map((c) => ({
+    caseId: c.caseId,
+    source: c.source,
+    relativePath: c.relativePath,
+    missingSignalIds: normalizeSignalIds(c.signalIds).filter((id) => !incident.has(id)),
+  }));
 }
